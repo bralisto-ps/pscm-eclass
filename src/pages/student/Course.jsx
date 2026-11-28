@@ -12,7 +12,7 @@ import Messages from '../../components/Messages.jsx';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { rpc, run, supabase, safeFileName } from '../../lib/supabase.js';
-import { getSignedFileUrl, isViewOnlyPath, openStoredFile, setViewOnlyFlag, stripViewOnly, uploadFile, SUBMISSION_ACCEPT } from '../../lib/files.js';
+import { getSignedFileUrl, isViewOnlyPath, openStoredFile, removeFiles, setViewOnlyFlag, stripViewOnly, uploadFile, SUBMISSION_ACCEPT } from '../../lib/files.js';
 const SecureSlideViewer = lazy(() => import('../../components/SecureSlideViewer.jsx'));
 const StudentCourseLabs = lazy(() => import('../../components/labs/StudentCourseLabs.jsx'));
 const LabRunnerModal = lazy(() => import('../../components/labs/LabRunnerModal.jsx'));
@@ -27,7 +27,7 @@ import { fmtBytes, fmtDateTime, fmtFull, fmtNumber, hostOf, pct, relative } from
 import Icon from '../../components/Icon.jsx';
 import StudentPollsFeedback, { LivePollBanner } from '../../components/StudentPollsFeedback.jsx';
 import {
-  Bar, CourseSkeleton, Empty, ErrorBoundary, ErrorNote, Field, KindTag, Loading, Modal, Tabs, useAction, useLoad, useToast,
+  Bar, Confirm, CourseSkeleton, Empty, ErrorBoundary, ErrorNote, Field, KindTag, Loading, Modal, Tabs, useAction, useLoad, useToast,
 } from '../../components/ui.jsx';
 
 const TABS = [
@@ -933,6 +933,8 @@ function AssignmentCard({ a, courseId, exemplars = [], cohort, review, onReadDoc
   const [reviewReason, setReviewReason] = useState('');
   const [annModal, setAnnModal] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   async function openAnnotatedPdf() {
     if (!s?.id) return;
@@ -1313,6 +1315,16 @@ function AssignmentCard({ a, courseId, exemplars = [], cohort, review, onReadDoc
             ) : s.file_path && s.file_path !== 'typed:online' ? (
               <button type="button" className="btn btn-sm" onClick={() => act(() => openStoredFile('submissions', s.file_path))}>View file</button>
             ) : null}
+            {canSubmit && s.file_path !== 'presentation:in-class' && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ color: 'var(--red)' }}
+                onClick={() => setWithdrawOpen(true)}
+              >
+                <Icon name="trash" size={14} /> Withdraw
+              </button>
+            )}
           </div>
           {s.response_text && (
             <div className="pre small" style={{ maxHeight: 180, overflowY: 'auto', padding: '8px 10px', background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--line-2)' }}>
@@ -1320,6 +1332,40 @@ function AssignmentCard({ a, courseId, exemplars = [], cohort, review, onReadDoc
             </div>
           )}
         </div>
+      )}
+
+      {withdrawOpen && s && (
+        <Confirm
+          title="Withdraw your submission?"
+          message="This removes your current submission so you can upload a corrected file before the deadline. You can also replace your file directly below without withdrawing."
+          confirmLabel={withdrawing ? 'Withdrawing…' : 'Withdraw submission'}
+          danger
+          busy={withdrawing}
+          onConfirm={async () => {
+            setWithdrawing(true);
+            try {
+              const res = await rpc('withdraw_my_submission', { p_assignment: a.id });
+              const oldPath = res?.file_path || s.file_path;
+              if (oldPath && !['typed:online', 'presentation:in-class'].includes(oldPath)) {
+                await removeFiles('submissions', [oldPath]).catch(() => {});
+              }
+              setFile(null);
+              if (fileRef.current) fileRef.current.value = '';
+              toast('Submission withdrawn. You can now upload a new file before the deadline.');
+              setWithdrawOpen(false);
+              reload();
+            } catch (e) {
+              if (/Could not find the function|does not exist|42883/i.test(e.message || '')) {
+                toast('Withdrawal SQL is not enabled yet — upload your corrected file under "Replace your file" below to overwrite it directly.', 'error');
+              } else {
+                toast(e.message || 'Could not withdraw submission.', 'error');
+              }
+            } finally {
+              setWithdrawing(false);
+            }
+          }}
+          onClose={() => { if (!withdrawing) setWithdrawOpen(false); }}
+        />
       )}
 
       {annModal !== null && s?.file_path && (

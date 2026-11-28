@@ -14,14 +14,16 @@ import {
   MILESTONE_STATUS_META,
   PROJECT_STATUS_META,
   THESIS_RUBRIC_CRITERIA,
+  WRITTEN_RUBRIC_IDS,
   analyzeProjectHealth,
+  computeStudentThesisScore,
   computeThesisRubricTotal,
   detectThesisFileKind,
   validateThesisUploadFile,
 } from '../../lib/thesisEngine.js';
 
 export default function ThesisPortal() {
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -33,6 +35,8 @@ export default function ThesisPortal() {
   const [submissions, setSubmissions] = useState([]);
   const [meetings, setMeetings] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [myScoreRow, setMyScoreRow] = useState(null);
   const [tab, setTab] = useState('chapters'); // chapters | messages | meetings
 
   // Per-milestone upload draft state
@@ -50,7 +54,7 @@ export default function ThesisPortal() {
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     try {
-      // Auto-link any thesis project assigned to this student's index number
+      // Auto-link any thesis project / group membership assigned to this student's index number
       await rpc('claim_my_thesis_projects').catch(() => {});
 
       const { data: projs, error: pErr } = await supabase
@@ -75,6 +79,8 @@ export default function ThesisPortal() {
         setSubmissions([]);
         setMeetings([]);
         setMessages([]);
+        setMembers([]);
+        setMyScoreRow(null);
         setLoading(false);
         return;
       }
@@ -85,17 +91,22 @@ export default function ThesisPortal() {
         : (selectedId && list.some((p) => p.id === selectedId) ? selectedId : list[0].id);
       setSelectedId(targetId);
 
-      const [mRes, sRes, mtRes, msgRes] = await Promise.all([
+      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes] = await Promise.all([
         supabase.from('thesis_milestones').select('*').eq('project_id', targetId).order('sort_order', { ascending: true }),
         supabase.from('thesis_submissions').select('*').eq('project_id', targetId).order('version_no', { ascending: false }),
         supabase.from('thesis_meetings').select('*').eq('project_id', targetId).order('meeting_date', { ascending: false }),
         supabase.from('thesis_messages').select('*').eq('project_id', targetId).order('created_at', { ascending: true }),
+        supabase.from('thesis_members').select('*').eq('project_id', targetId).order('is_leader', { ascending: false }).then((r) => (r.error ? { data: [] } : r)),
+        supabase.from('thesis_member_scores').select('*').eq('project_id', targetId).then((r) => (r.error ? { data: [] } : r)),
       ]);
 
       setMilestones(mRes.data || []);
       setSubmissions(sRes.data || []);
       setMeetings(mtRes.data || []);
       setMessages(msgRes.data || []);
+      setMembers(memRes.data || []);
+      // RLS ensures thesis_member_scores only returns this student's own private score row
+      setMyScoreRow((scoreRes.data || [])[0] || null);
     } catch (err) {
       toast(err.message || 'Could not load your thesis workspace.', 'error');
     } finally {
@@ -112,6 +123,8 @@ export default function ThesisPortal() {
     [projects, selectedId],
   );
 
+  const isGroupProject = Boolean(activeProject?.is_group || members.length > 1);
+
   const health = useMemo(
     () => (activeProject ? analyzeProjectHealth(activeProject, milestones, submissions, meetings) : null),
     [activeProject, milestones, submissions, meetings],
@@ -120,6 +133,11 @@ export default function ThesisPortal() {
   const rubric = useMemo(
     () => computeThesisRubricTotal(activeProject?.rubric_scores || {}),
     [activeProject?.rubric_scores],
+  );
+
+  const myComputedScore = useMemo(
+    () => (activeProject ? computeStudentThesisScore(activeProject, myScoreRow) : null),
+    [activeProject, myScoreRow],
   );
 
   async function handleUploadDraft(milestone, file) {
@@ -143,7 +161,11 @@ export default function ThesisPortal() {
         p_student_note: (noteByMilestone[milestone.id] || '').trim(),
       });
       setNoteByMilestone((prev) => ({ ...prev, [milestone.id]: '' }));
-      toast(`Uploaded v${res?.version_no || ''} for ${milestone.title}! Your supervisor has been notified.`);
+      toast(
+        isGroupProject
+          ? `Uploaded v${res?.version_no || ''} for ${milestone.title}! Your supervisor and group teammates have been notified.`
+          : `Uploaded v${res?.version_no || ''} for ${milestone.title}! Your supervisor has been notified.`,
+      );
       await loadWorkspace();
     } catch (err) {
       toast(err.message || 'Could not upload chapter draft.', 'error');
@@ -163,7 +185,7 @@ export default function ThesisPortal() {
         p_milestone_id: null,
       });
       setMsgText('');
-      toast('Message sent to your supervisor.');
+      toast(isGroupProject ? 'Message sent to your supervisor & group.' : 'Message sent to your supervisor.');
       await loadWorkspace();
     } catch (err) {
       toast(err.message || 'Could not send message.', 'error');
@@ -200,7 +222,7 @@ export default function ThesisPortal() {
         <Topbar title="My Thesis Supervision" sub="Standalone dissertation & project supervision portal" />
         <div className="page">
           <Empty icon="award" title="No active thesis supervision assigned yet">
-            Once your thesis supervisor adds your index number to the Thesis Supervision Portal, your chapter milestones, annotated drafts, and meeting logs will appear here automatically.
+            Once your thesis supervisor adds your index number (individually or as part of an undergraduate research group) to the Thesis Supervision Portal, your chapter milestones, annotated drafts, and meeting logs will appear here automatically.
           </Empty>
         </div>
       </>
@@ -216,7 +238,7 @@ export default function ThesisPortal() {
         {projects.length > 1 && (
           <select
             className="select"
-            style={{ width: 220 }}
+            style={{ width: 230 }}
             value={activeProject.id}
             onChange={(e) => {
               setSelectedId(e.target.value);
@@ -224,7 +246,10 @@ export default function ThesisPortal() {
             }}
           >
             {projects.map((p) => (
-              <option key={p.id} value={p.id}>{p.degree_level}: {p.title.slice(0, 42)}</option>
+              <option key={p.id} value={p.id}>
+                {p.is_group && p.group_name ? `${p.group_name}: ` : `${p.degree_level}: `}
+                {p.title.slice(0, 38)}
+              </option>
             ))}
           </select>
         )}
@@ -240,6 +265,11 @@ export default function ThesisPortal() {
             <div className="stack-sm" style={{ gap: 4 }}>
               <div className="row-wrap" style={{ gap: 8 }}>
                 <span className="badge badge-blue">{activeProject.degree_level}</span>
+                {isGroupProject && (
+                  <span className="badge badge-teal">
+                    Group: {activeProject.group_name || 'Research Team'} ({members.length} members)
+                  </span>
+                )}
                 <span className={`badge ${PROJECT_STATUS_META[activeProject.status]?.cls || 'badge-blue'}`}>
                   {PROJECT_STATUS_META[activeProject.status]?.label || activeProject.status}
                 </span>
@@ -259,9 +289,30 @@ export default function ThesisPortal() {
               <div className="tiny muted">{health?.approvedCount || 0} of {health?.totalMilestones || 0} stages approved</div>
             </div>
           </div>
+
+          {isGroupProject && members.length > 0 && (
+            <div className="card-soft stack-sm" style={{ padding: '10px 12px', gap: 6 }}>
+              <div className="tiny muted"><strong>Research Group Members</strong> — any member can upload drafts, read annotations & reply</div>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                {members.map((m) => {
+                  const isMe = m.student_id === session?.user?.id || (profile?.index_no && m.student_index_no === profile.index_no);
+                  return (
+                    <span
+                      key={m.id || m.student_index_no}
+                      className={`badge ${isMe ? 'badge-teal' : 'badge-muted'}`}
+                      style={{ fontSize: 11 }}
+                    >
+                      {m.student_name} ({m.student_index_no}){m.is_leader ? ' · Lead' : ''}{isMe ? ' · You' : ''}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <Bar value={health?.progressPct || 0} color="var(--teal)" />
           <div className="notice notice-info tiny">
-            <strong>Best Practice:</strong> Upload chapter drafts as <strong>PDF</strong> (or Word <code>.docx</code>) so your supervisor can pin comments directly onto specific pages/paragraphs — you will get an instant notification and can reply to each comment right inside this portal.
+            <strong>Best Practice:</strong> Upload chapter drafts as <strong>PDF</strong> (or Word <code>.docx</code>) so your supervisor can pin comments directly onto specific pages/paragraphs — {isGroupProject ? 'every member of your group' : 'you'} will get an instant notification and can reply to each comment right inside this portal.
           </div>
         </div>
 
@@ -333,7 +384,10 @@ export default function ThesisPortal() {
                                 <span className="badge badge-blue mono">v{sub.version_no}</span>
                                 <strong className="small">{sub.file_name}</strong>
                                 <span className={`badge ${revMeta.cls}`}>{revMeta.label}</span>
-                                <span className="tiny muted">{fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}</span>
+                                <span className="tiny muted">
+                                  {sub.uploaded_by_name ? `by ${sub.uploaded_by_name} · ` : ''}
+                                  {fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}
+                                </span>
                               </div>
                               <div className="row-wrap" style={{ gap: 6 }}>
                                 {(fileKind === 'pdf' || fileKind === 'docx') && (
@@ -353,7 +407,7 @@ export default function ThesisPortal() {
                                   className="btn btn-sm"
                                   onClick={() => openStoredFile('theses', sub.file_path).catch((e) => toast(e.message, 'error'))}
                                 >
-                                  <Icon name="download" size={14} /> My File
+                                  <Icon name="download" size={14} /> {isGroupProject ? 'Group File' : 'My File'}
                                 </button>
                                 {sub.reviewed_file_path && (
                                   <button
@@ -368,7 +422,9 @@ export default function ThesisPortal() {
                             </div>
 
                             {sub.student_note && (
-                              <div className="tiny muted"><strong>Your Note:</strong> {sub.student_note}</div>
+                              <div className="tiny muted">
+                                <strong>{sub.uploaded_by_name ? `${sub.uploaded_by_name}’s Note:` : 'Student Note:'}</strong> {sub.student_note}
+                              </div>
                             )}
 
                             {sub.supervisor_feedback && (
@@ -388,14 +444,23 @@ export default function ThesisPortal() {
               );
             })}
 
-            {rubric.filled > 0 && (
+            {(rubric.filled > 0 || myComputedScore?.hasScore) && (
               <div className="card stack-sm" style={{ padding: 16 }}>
-                <div className="between">
-                  <strong className="small">Supervisor Readiness Evaluation</strong>
-                  <span className="badge badge-teal mono">{rubric.earned} / {rubric.maxTotal} ({rubric.gradeBand})</span>
+                <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <strong className="small">
+                    {isGroupProject ? 'Thesis Evaluation & Your Individual Score' : 'Supervisor Readiness Evaluation'}
+                  </strong>
+                  {myComputedScore?.hasScore ? (
+                    <span className="badge badge-teal mono">
+                      Your Final: {myComputedScore.finalScore} / 100 ({myComputedScore.grade} · {myComputedScore.classification})
+                    </span>
+                  ) : (
+                    <span className="badge badge-teal mono">{rubric.earned} / {rubric.maxTotal} ({rubric.gradeBand})</span>
+                  )}
                 </div>
+
                 <div className="stack-sm">
-                  {THESIS_RUBRIC_CRITERIA.map((c) => {
+                  {THESIS_RUBRIC_CRITERIA.filter((c) => WRITTEN_RUBRIC_IDS.includes(c.id)).map((c) => {
                     const val = activeProject.rubric_scores?.[c.id];
                     if (val === undefined || val === '') return null;
                     return (
@@ -405,7 +470,24 @@ export default function ThesisPortal() {
                       </div>
                     );
                   })}
+                  {myComputedScore?.viva !== null && (
+                    <div className="between small" style={{ padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
+                      <span>{isGroupProject ? 'Your Individual Viva / Defence Score (Private)' : 'Originality, Practical Impact & Viva'}</span>
+                      <strong className="mono">{myComputedScore.viva} / 10</strong>
+                    </div>
+                  )}
+                  {myComputedScore?.adj !== 0 && myComputedScore?.adj !== undefined && (
+                    <div className="between small" style={{ padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
+                      <span>Individual Contribution Adjustment</span>
+                      <strong className="mono">{myComputedScore.adj > 0 ? `+${myComputedScore.adj}` : myComputedScore.adj}</strong>
+                    </div>
+                  )}
                 </div>
+                {myComputedScore?.remarks && (
+                  <div className="tiny" style={{ padding: '8px 10px', borderRadius: 6, background: 'var(--surface-2)' }}>
+                    <strong>Examiner Remark:</strong> {myComputedScore.remarks}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -421,7 +503,7 @@ export default function ThesisPortal() {
                 </div>
               ) : (
                 messages.map((m) => {
-                  const mine = m.sender_role === 'student';
+                  const mine = m.sender_id === session?.user?.id || (!isGroupProject && m.sender_role === 'student');
                   return (
                     <div
                       key={m.id}
@@ -430,11 +512,14 @@ export default function ThesisPortal() {
                         padding: '10px 14px',
                         maxWidth: '86%',
                         alignSelf: mine ? 'flex-end' : 'flex-start',
-                        borderColor: mine ? 'var(--teal)' : 'var(--line)',
+                        borderColor: mine ? 'var(--teal)' : m.sender_role === 'lecturer' ? 'var(--blue, #2563eb)' : 'var(--line)',
                       }}
                     >
                       <div className="between tiny muted" style={{ gap: 12 }}>
-                        <strong>{m.sender_name}</strong>
+                        <strong>
+                          {m.sender_name}
+                          {m.sender_role === 'lecturer' ? ' · Supervisor' : mine ? ' · You' : ' · Teammate'}
+                        </strong>
                         <span>{fmtDateTime(m.created_at)}</span>
                       </div>
                       <div className="small pre">{m.body}</div>
@@ -447,7 +532,7 @@ export default function ThesisPortal() {
               <input
                 className="input"
                 style={{ flex: 1 }}
-                placeholder="Write a message to your supervisor…"
+                placeholder={isGroupProject ? 'Write a message to your supervisor & group…' : 'Write a message to your supervisor…'}
                 value={msgText}
                 onChange={(e) => setMsgText(e.target.value)}
               />
@@ -466,40 +551,50 @@ export default function ThesisPortal() {
                 When your supervisor records supervision meeting notes and agreed action items, they will appear here for you to review and acknowledge.
               </Empty>
             ) : (
-              meetings.map((mt) => (
-                <div key={mt.id} className="card stack-sm" style={{ padding: 16 }}>
-                  <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <div className="row-wrap" style={{ gap: 8 }}>
-                      <strong className="small">{fmtDateTime(mt.meeting_date)}</strong>
-                      <span className="badge badge-blue">{mt.mode === 'in_person' ? 'In-Person' : mt.mode === 'online' ? 'Online' : 'Phone'}</span>
-                      {mt.next_meeting_date && <span className="tiny muted">Next Meeting: <strong>{fmtDate(mt.next_meeting_date)}</strong></span>}
+              meetings.map((mt) => {
+                const ackList = Array.isArray(mt.acknowledged_by) ? mt.acknowledged_by : [];
+                const myAck = ackList.find((a) => a.user_id === session?.user?.id)
+                  || (!isGroupProject && mt.student_acknowledged_at ? { at: mt.student_acknowledged_at } : null);
+                return (
+                  <div key={mt.id} className="card stack-sm" style={{ padding: 16 }}>
+                    <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <div className="row-wrap" style={{ gap: 8 }}>
+                        <strong className="small">{fmtDateTime(mt.meeting_date)}</strong>
+                        <span className="badge badge-blue">{mt.mode === 'in_person' ? 'In-Person' : mt.mode === 'online' ? 'Online' : 'Phone'}</span>
+                        {mt.next_meeting_date && <span className="tiny muted">Next Meeting: <strong>{fmtDate(mt.next_meeting_date)}</strong></span>}
+                        {isGroupProject && members.length > 0 && (
+                          <span className="tiny muted">
+                            ({ackList.length}/{members.length} members acknowledged)
+                          </span>
+                        )}
+                      </div>
+                      {myAck ? (
+                        <span className="badge badge-teal">You Acknowledged ✓ ({fmtDate(myAck.at)})</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          disabled={ackBusyId === mt.id}
+                          onClick={() => handleAcknowledgeMeeting(mt.id)}
+                        >
+                          {ackBusyId === mt.id ? 'Confirming…' : 'Acknowledge Minutes ✓'}
+                        </button>
+                      )}
                     </div>
-                    {mt.student_acknowledged_at ? (
-                      <span className="badge badge-teal">Acknowledged ✓ ({fmtDate(mt.student_acknowledged_at)})</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={ackBusyId === mt.id}
-                        onClick={() => handleAcknowledgeMeeting(mt.id)}
-                      >
-                        {ackBusyId === mt.id ? 'Confirming…' : 'Acknowledge Minutes ✓'}
-                      </button>
+                    <div className="small pre">{mt.summary}</div>
+                    {Array.isArray(mt.action_items) && mt.action_items.length > 0 && (
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <div className="tiny muted"><strong>Agreed Action Items:</strong></div>
+                        <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                          {mt.action_items.map((it, i) => (
+                            <li key={i}>{typeof it === 'string' ? it : it.text}</li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                   </div>
-                  <div className="small pre">{mt.summary}</div>
-                  {Array.isArray(mt.action_items) && mt.action_items.length > 0 && (
-                    <div className="stack-sm" style={{ gap: 4 }}>
-                      <div className="tiny muted"><strong>Agreed Action Items:</strong></div>
-                      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                        {mt.action_items.map((it, i) => (
-                          <li key={i}>{typeof it === 'string' ? it : it.text}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
