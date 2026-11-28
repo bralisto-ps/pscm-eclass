@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { rpc, rpcAll, run, supabase } from '../../lib/supabase.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { getSignedFileUrl, isViewOnlyPath, openStoredFile, setViewOnlyFlag } from '../../lib/files.js';
+import { getSignedFileUrl, isViewOnlyPath, openStoredFile, removeFiles, setViewOnlyFlag } from '../../lib/files.js';
 import { fmtDateTime, fmtFull, fmtNumber, fromLocalInput, pct, relative, toLocalInput } from '../../lib/format.js';
 import { downloadWorkbook } from '../../lib/sheets.js';
 import { assignmentMatchesStudent, findStudentSyndicate, formatAssignmentAudience, formatSubmissionRules, formatTopicRuleLabel, hasAudienceFilter, normalizeIndexNo, parseAssignmentMeta, resolveEffectiveDue, serializeAssignmentMeta } from '../../lib/assignmentMeta.js';
@@ -18,7 +18,7 @@ import { summarizeClassLabSubmissions } from '../../lib/labMilestone6Engine.js';
 import { generateLabVivaQuestions, suggestPeerAdjustedMarks } from '../../lib/labMilestone7Engine.js';
 import { computeBatchLabAutoScores, detectJudgementSimilarityPairs } from '../../lib/labMilestone8Engine.js';
 import { getLabProfessionalRubric } from '../../lib/labMilestone9Engine.js';
-import { Empty, ErrorNote, Field, Loading, Modal, useAction, useLoad, useToast } from '../../components/ui.jsx';
+import { Confirm, Empty, ErrorNote, Field, Loading, Modal, useAction, useLoad, useToast } from '../../components/ui.jsx';
 import { AssignmentForm } from './course/AssignmentsTab.jsx';
 import BulkNudgeModal from '../../components/BulkNudgeModal.jsx';
 import MarkReviewQueue from '../../components/MarkReviewQueue.jsx';
@@ -134,6 +134,9 @@ export default function AssignmentMarking() {
   const [aiGrading, setAiGrading] = useState(false);
   const [viewingTopics, setViewingTopics] = useState(false);
   const [annotating, setAnnotating] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetReason, setResetReason] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
   const isExaminer = data?.staffRole === 'external_examiner';
   const isPureTA = isTA && data?.staffRole !== 'co_lecturer' && !isExaminer;
   const restrictedEdit = isPureTA || isExaminer;
@@ -852,6 +855,18 @@ export default function AssignmentMarking() {
                                   <button type="button" className={`btn btn-sm ${isExaminer ? '' : 'btn-primary'}`} onClick={() => setMarking(i)}>
                                     {isExaminer ? 'View' : (r.sub?.marks !== null && r.sub?.marks !== undefined ? 'Edit mark' : 'Mark')}
                                   </button>
+                                  {!restrictedEdit && r.sub && (
+                                    <button
+                                      type="button"
+                                      className="icon-btn plain"
+                                      aria-label="Delete submission to allow resubmission"
+                                      title="Delete / Reset submission so student can resubmit"
+                                      style={{ color: 'var(--red)' }}
+                                      onClick={() => { setResetReason(''); setResetTarget(r); }}
+                                    >
+                                      <Icon name="trash" size={15} />
+                                    </button>
+                                  )}
                                 </>
                               );
                             })()}
@@ -866,6 +881,57 @@ export default function AssignmentMarking() {
           )}
         </section>
       </div>
+
+      {resetTarget?.sub && (
+        <Confirm
+          title="Delete & Reset Submission?"
+          message={`Delete ${resetTarget.full_name} (${resetTarget.index_no})’s submission${resetTarget.sub.marks !== null && resetTarget.sub.marks !== undefined ? ' (including existing mark & feedback)' : ''} so they can upload a new file?`}
+          confirmLabel={resetBusy ? 'Resetting…' : 'Delete & Allow Resubmission'}
+          danger
+          busy={resetBusy}
+          onConfirm={async () => {
+            setResetBusy(true);
+            try {
+              let oldPath = resetTarget.sub.file_path || '';
+              try {
+                const res = await rpc('lecturer_delete_submission', {
+                  p_submission: resetTarget.sub.id,
+                  p_reason: resetReason.trim(),
+                });
+                if (res?.file_path) oldPath = res.file_path;
+              } catch (rpcErr) {
+                if (/Could not find the function|does not exist|42883/i.test(rpcErr.message || '')) {
+                  await run(supabase.from('submissions').delete().eq('id', resetTarget.sub.id));
+                } else {
+                  throw rpcErr;
+                }
+              }
+              if (oldPath && !['typed:online', 'presentation:in-class'].includes(oldPath)) {
+                await removeFiles('submissions', [oldPath]).catch(() => {});
+              }
+              toast(`Deleted ${resetTarget.full_name}’s submission. They can now submit again.`);
+              setResetTarget(null);
+              setResetReason('');
+              reload();
+            } catch (e) {
+              toast(e.message || 'Could not delete submission.', 'error');
+            } finally {
+              setResetBusy(false);
+            }
+          }}
+          onClose={() => { if (!resetBusy) setResetTarget(null); }}
+        >
+          <Field label="Reason / note to student" hint="optional — sent via notification">
+            <input
+              className="input"
+              maxLength={300}
+              placeholder="e.g., Uploaded wrong file — please re-upload before the deadline"
+              value={resetReason}
+              onChange={(e) => setResetReason(e.target.value)}
+            />
+          </Field>
+        </Confirm>
+      )}
 
       {marking !== null && (shown[marking]?.sub || shown[marking]?._synLeaderSub) && (
         <MarkModal

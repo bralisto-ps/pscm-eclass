@@ -5,13 +5,14 @@ import Icon from '../../components/Icon.jsx';
 import { Bar, Confirm, Empty, Loading, Modal, Tabs, useToast } from '../../components/ui.jsx';
 import PdfAnnotatorModal from '../../components/PdfAnnotatorModal.jsx';
 import DocxAnnotatorModal from '../../components/DocxAnnotatorModal.jsx';
+import ThesisScoreSheetModal from '../../components/ThesisScoreSheetModal.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { openStoredFile, uploadFile } from '../../lib/files.js';
 import { fmtBytes, fmtDate, fmtDateTime, relative } from '../../lib/format.js';
 import { downloadText, downloadWorkbook } from '../../lib/sheets.js';
 import { rpc, safeFileName, supabase } from '../../lib/supabase.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
-import { THESIS_PORTAL_SQL } from '../../lib/allFeaturesSql.js';
+import { THESIS_GROUP_SQL, THESIS_PORTAL_SQL } from '../../lib/allFeaturesSql.js';
 import {
   DEGREE_LEVELS,
   ETHICS_STATUS_META,
@@ -19,13 +20,19 @@ import {
   PROJECT_STATUS_META,
   THESIS_ANNOTATION_SNIPPETS,
   THESIS_RUBRIC_CRITERIA,
+  VIVA_RUBRIC_MAX,
+  WRITTEN_RUBRIC_MAX,
   buildSupervisionDossierLines,
   buildSupervisionRegisterSheets,
   computeCohortSummary,
+  computeStudentThesisScore,
   computeThesisRubricTotal,
   detectThesisFileKind,
+  formatProjectDisplayLabel,
   getMilestonesForDegree,
+  getProjectMembersList,
   parseBulkSuperviseesText,
+  parseGroupMembersText,
   validateThesisUploadFile,
 } from '../../lib/thesisEngine.js';
 
@@ -48,6 +55,8 @@ export default function ThesisHub() {
   const [subsByProj, setSubsByProj] = useState({});
   const [meetingsByProj, setMeetingsByProj] = useState({});
   const [messagesByProj, setMessagesByProj] = useState({});
+  const [membersByProj, setMembersByProj] = useState({});
+  const [memberScoresByProj, setMemberScoresByProj] = useState({});
 
   // Filters & selection
   const [filterMode, setFilterMode] = useState('all'); // all | pending | silent | defence
@@ -59,13 +68,17 @@ export default function ThesisHub() {
   // Modals
   const [addOpen, setAddOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
+  const [sqlTab, setSqlTab] = useState('group'); // group | base
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [annotatorSub, setAnnotatorSub] = useState(null); // { sub, milestone, kind }
 
-  // Add Supervisee form
+  // Add Supervisee / Group form
+  const [addMode, setAddMode] = useState('individual'); // individual | group
   const [newForm, setNewForm] = useState({
     index_no: '',
     student_name: '',
+    group_name: '',
     programme: 'BSc Procurement & Supply Chain Management',
     degree_level: 'BSc',
     academic_year: defaultAcademicYear(),
@@ -73,7 +86,22 @@ export default function ThesisHub() {
     research_area: '',
     target_defence_date: '',
   });
+  const [groupMembersDraft, setGroupMembersDraft] = useState([
+    { index_no: '', student_name: '', is_leader: true },
+    { index_no: '', student_name: '', is_leader: false },
+    { index_no: '', student_name: '', is_leader: false },
+  ]);
+  const [groupPasteText, setGroupPasteText] = useState('');
   const [adding, setAdding] = useState(false);
+
+  // Manage members inside an existing project
+  const [newMemberIdx, setNewMemberIdx] = useState('');
+  const [newMemberName, setNewMemberName] = useState('');
+  const [addingMember, setAddingMember] = useState(false);
+  const [removingMemberId, setRemovingMemberId] = useState(null);
+
+  // Per-member individual scores draft inside Rubric tab
+  const [memberScoreDrafts, setMemberScoreDrafts] = useState({});
 
   // Bulk import
   const [bulkText, setBulkText] = useState('');
@@ -134,16 +162,20 @@ export default function ThesisHub() {
         setSubsByProj({});
         setMeetingsByProj({});
         setMessagesByProj({});
+        setMembersByProj({});
+        setMemberScoresByProj({});
         setLoading(false);
         return;
       }
 
       const ids = list.map((p) => p.id);
-      const [mRes, sRes, mtRes, msgRes] = await Promise.all([
+      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes] = await Promise.all([
         supabase.from('thesis_milestones').select('*').in('project_id', ids).order('sort_order', { ascending: true }),
         supabase.from('thesis_submissions').select('*').in('project_id', ids).order('version_no', { ascending: false }),
         supabase.from('thesis_meetings').select('*').in('project_id', ids).order('meeting_date', { ascending: false }),
         supabase.from('thesis_messages').select('*').in('project_id', ids).order('created_at', { ascending: true }),
+        supabase.from('thesis_members').select('*').in('project_id', ids).order('is_leader', { ascending: false }).then((r) => (r.error ? { data: [] } : r)),
+        supabase.from('thesis_member_scores').select('*').in('project_id', ids).then((r) => (r.error ? { data: [] } : r)),
       ]);
 
       const groupBy = (rows = []) => {
@@ -159,6 +191,8 @@ export default function ThesisHub() {
       setSubsByProj(groupBy(sRes.data));
       setMeetingsByProj(groupBy(mtRes.data));
       setMessagesByProj(groupBy(msgRes.data));
+      setMembersByProj(groupBy(memRes.data));
+      setMemberScoresByProj(groupBy(scoreRes.data));
 
       const qp = searchParams.get('project');
       setSelectedId((prev) => {
@@ -191,21 +225,40 @@ export default function ThesisHub() {
       if (filterMode === 'defence' && !(p.status === 'submitted_for_defence' || p.status === 'completed' || h.progressPct >= 95)) return false;
       if (degreeFilter !== 'ALL' && p.degree_level !== degreeFilter) return false;
       if (q) {
-        const hay = `${p.student_name} ${p.student_index_no} ${p.title} ${p.programme} ${p.research_area}`.toLowerCase();
+        const mems = getProjectMembersList(p, membersByProj);
+        const memHay = mems.map((m) => `${m.student_name} ${m.student_index_no}`).join(' ');
+        const hay = `${p.group_name || ''} ${p.student_name} ${p.student_index_no} ${memHay} ${p.title} ${p.programme} ${p.research_area}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [projects, cohort, filterMode, degreeFilter, search]);
+  }, [projects, membersByProj, cohort, filterMode, degreeFilter, search]);
+
+  const totalStudentsCount = useMemo(
+    () => projects.reduce((sum, p) => sum + getProjectMembersList(p, membersByProj).length, 0),
+    [projects, membersByProj],
+  );
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === selectedId) || filteredProjects[0] || null,
     [projects, selectedId, filteredProjects],
   );
 
+  const activeMembers = useMemo(
+    () => (activeProject ? getProjectMembersList(activeProject, membersByProj) : []),
+    [activeProject, membersByProj],
+  );
+  const activeMemberScores = useMemo(
+    () => (activeProject ? memberScoresByProj[activeProject.id] || [] : []),
+    [activeProject, memberScoresByProj],
+  );
+  const activeIsGroup = Boolean(activeProject?.is_group || activeMembers.length > 1);
+  const activeDisplayLabel = activeProject ? formatProjectDisplayLabel(activeProject, activeMembers) : '';
+
   useEffect(() => {
     if (activeProject) {
       setMetaDraft({
+        group_name: activeProject.group_name || '',
         title: activeProject.title || '',
         programme: activeProject.programme || '',
         degree_level: activeProject.degree_level || 'BSc',
@@ -217,10 +270,24 @@ export default function ThesisHub() {
         target_defence_date: activeProject.target_defence_date || '',
         rubric_scores: { ...(activeProject.rubric_scores || {}) },
       });
+      const existingScores = memberScoresByProj[activeProject.id] || [];
+      const map = {};
+      for (const m of getProjectMembersList(activeProject, membersByProj)) {
+        const idx = String(m.student_index_no || '').toUpperCase();
+        const found = existingScores.find((s) => String(s.student_index_no || '').toUpperCase() === idx);
+        map[idx] = {
+          written_score: found?.written_score ?? '',
+          viva_score: found?.viva_score ?? '',
+          contribution_adj: found?.contribution_adj ?? 0,
+          remarks: found?.remarks ?? '',
+        };
+      }
+      setMemberScoreDrafts(map);
     } else {
       setMetaDraft(null);
+      setMemberScoreDrafts({});
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, membersByProj, memberScoresByProj]);
 
   const activeMilestones = activeProject ? milestonesByProj[activeProject.id] || [] : [];
   const activeSubs = activeProject ? subsByProj[activeProject.id] || [] : [];
@@ -235,13 +302,64 @@ export default function ThesisHub() {
 
   async function handleAddSupervisee(e) {
     e.preventDefault();
+    const milestones = getMilestonesForDegree(newForm.degree_level);
+
+    if (addMode === 'group') {
+      const cleaned = groupMembersDraft
+        .map((m) => ({
+          index_no: String(m.index_no || '').trim(),
+          student_name: String(m.student_name || '').trim(),
+          is_leader: Boolean(m.is_leader),
+        }))
+        .filter((m) => m.index_no);
+      if (cleaned.length < 2) {
+        toast('Add at least 2 students for a Thesis Group (or switch to Individual Student).', 'error');
+        return;
+      }
+      if (!cleaned.some((m) => m.is_leader)) cleaned[0].is_leader = true;
+      setAdding(true);
+      try {
+        const projId = await rpc('create_thesis_group_project', {
+          p_group_name: newForm.group_name.trim() || `Group (${cleaned[0].student_name || cleaned[0].index_no})`,
+          p_members: cleaned,
+          p_programme: newForm.programme.trim(),
+          p_degree_level: newForm.degree_level,
+          p_academic_year: newForm.academic_year.trim(),
+          p_title: newForm.title.trim() || 'Untitled Research Topic',
+          p_research_area: newForm.research_area.trim(),
+          p_target_defence_date: newForm.target_defence_date || null,
+          p_milestones: milestones,
+        });
+        toast(`Created thesis group with ${cleaned.length} members!`);
+        setAddOpen(false);
+        setNewForm((f) => ({ ...f, index_no: '', student_name: '', group_name: '', title: '', research_area: '', target_defence_date: '' }));
+        setGroupMembersDraft([
+          { index_no: '', student_name: '', is_leader: true },
+          { index_no: '', student_name: '', is_leader: false },
+          { index_no: '', student_name: '', is_leader: false },
+        ]);
+        setGroupPasteText('');
+        await loadAll();
+        if (projId) selectProject(projId);
+      } catch (err) {
+        toast(
+          /does not exist|schema cache|42883/i.test(err.message || '')
+            ? 'Run the Group Thesis & Score Sheet SQL in Supabase first (click the SQL button).'
+            : (err.message || 'Could not create thesis group.'),
+          'error',
+        );
+      } finally {
+        setAdding(false);
+      }
+      return;
+    }
+
     if (!newForm.index_no.trim() || !newForm.student_name.trim()) {
       toast('Enter both student index number and full name.', 'error');
       return;
     }
     setAdding(true);
     try {
-      const milestones = getMilestonesForDegree(newForm.degree_level);
       const projId = await rpc('create_thesis_project', {
         p_index_no: newForm.index_no.trim(),
         p_student_name: newForm.student_name.trim(),
@@ -262,6 +380,50 @@ export default function ThesisHub() {
       toast(err.message || 'Could not add supervisee.', 'error');
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function handleAddMemberToProject(e) {
+    e.preventDefault();
+    if (!activeProject || !newMemberIdx.trim()) {
+      toast('Enter the student index number.', 'error');
+      return;
+    }
+    setAddingMember(true);
+    try {
+      await rpc('add_thesis_member', {
+        p_project_id: activeProject.id,
+        p_index_no: newMemberIdx.trim(),
+        p_student_name: newMemberName.trim() || newMemberIdx.trim(),
+        p_is_leader: false,
+      });
+      setNewMemberIdx('');
+      setNewMemberName('');
+      toast('Added group member & notified student.');
+      await loadAll();
+    } catch (err) {
+      toast(
+        /does not exist|schema cache|42883/i.test(err.message || '')
+          ? 'Run the Group Thesis & Score Sheet SQL in Supabase first (click SQL).'
+          : (err.message || 'Could not add group member.'),
+        'error',
+      );
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  async function handleRemoveMember(member) {
+    if (!member?.id || String(member.id).startsWith('fallback-')) return;
+    setRemovingMemberId(member.id);
+    try {
+      await rpc('remove_thesis_member', { p_member_id: member.id });
+      toast(`Removed ${member.student_name} from group.`);
+      await loadAll();
+    } catch (err) {
+      toast(err.message || 'Could not remove member.', 'error');
+    } finally {
+      setRemovingMemberId(null);
     }
   }
 
@@ -455,24 +617,49 @@ export default function ThesisHub() {
     if (!activeProject || !metaDraft) return;
     setSavingMeta(true);
     try {
+      const updatePayload = {
+        title: metaDraft.title.trim() || 'Untitled Research Topic',
+        programme: metaDraft.programme.trim(),
+        degree_level: metaDraft.degree_level,
+        academic_year: metaDraft.academic_year.trim(),
+        research_area: metaDraft.research_area.trim(),
+        abstract: metaDraft.abstract.trim(),
+        ethics_status: metaDraft.ethics_status,
+        status: metaDraft.status,
+        target_defence_date: metaDraft.target_defence_date || null,
+        rubric_scores: metaDraft.rubric_scores || {},
+        updated_at: new Date().toISOString(),
+      };
+      if (activeIsGroup || (metaDraft.group_name || '').trim()) {
+        updatePayload.group_name = (metaDraft.group_name || '').trim();
+      }
       const { error } = await supabase
         .from('thesis_projects')
-        .update({
-          title: metaDraft.title.trim() || 'Untitled Research Topic',
-          programme: metaDraft.programme.trim(),
-          degree_level: metaDraft.degree_level,
-          academic_year: metaDraft.academic_year.trim(),
-          research_area: metaDraft.research_area.trim(),
-          abstract: metaDraft.abstract.trim(),
-          ethics_status: metaDraft.ethics_status,
-          status: metaDraft.status,
-          target_defence_date: metaDraft.target_defence_date || null,
-          rubric_scores: metaDraft.rubric_scores || {},
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq('id', activeProject.id);
       if (error) throw error;
-      toast('Supervision record & thesis rubric saved.');
+
+      // Also persist per-student individual scores (viva, adj, remarks) if Group SQL is enabled
+      const scoreRows = Object.entries(memberScoreDrafts).map(([student_index_no, sc]) => ({
+        student_index_no,
+        written_score: sc.written_score === '' ? null : sc.written_score,
+        viva_score: sc.viva_score === '' ? null : sc.viva_score,
+        contribution_adj: sc.contribution_adj === '' ? 0 : sc.contribution_adj,
+        remarks: sc.remarks || '',
+      }));
+      const hasCustomMemberScores = scoreRows.some(
+        (r) => r.written_score !== null || r.viva_score !== null || Number(r.contribution_adj) !== 0 || r.remarks.trim() !== '',
+      );
+      if (scoreRows.length > 0 && hasCustomMemberScores) {
+        await rpc('save_thesis_member_scores', {
+          p_project_id: activeProject.id,
+          p_scores: scoreRows,
+        }).catch((err) => {
+          if (!/does not exist|schema cache|42883/i.test(err.message || '')) throw err;
+        });
+      }
+
+      toast('Supervision record, rubric & individual scores saved.');
       await loadAll();
     } catch (err) {
       toast(err.message || 'Could not save supervision record.', 'error');
@@ -503,17 +690,21 @@ export default function ThesisHub() {
       milestones: activeMilestones,
       submissions: activeSubs,
       meetings: activeMeetings,
+      members: activeMembers,
+      memberScores: activeMemberScores,
     });
     const blob = buildTypedResponsePdfBlob({
-      title: `Supervision Dossier — ${activeProject.student_name}`,
-      studentLine: `${activeProject.student_name} (${activeProject.student_index_no}) · ${activeProject.degree_level}`,
+      title: `Supervision Dossier — ${activeDisplayLabel}`,
+      studentLine: activeIsGroup
+        ? `${activeDisplayLabel} (${activeMembers.length} members) · ${activeProject.degree_level}`
+        : `${activeProject.student_name} (${activeProject.student_index_no}) · ${activeProject.degree_level}`,
       submittedAt: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
       body: lines.join('\n'),
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Supervision_Dossier_${safeFileName(activeProject.student_index_no)}.pdf`;
+    a.download = `Supervision_Dossier_${safeFileName(activeIsGroup ? activeDisplayLabel : activeProject.student_index_no)}.pdf`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
@@ -521,7 +712,7 @@ export default function ThesisHub() {
 
   async function exportSupervisionRegisterExcel() {
     try {
-      const sheets = buildSupervisionRegisterSheets(projects, milestonesByProj, subsByProj, meetingsByProj);
+      const sheets = buildSupervisionRegisterSheets(projects, milestonesByProj, subsByProj, meetingsByProj, Date.now(), membersByProj);
       await downloadWorkbook(`PSCM_Thesis_Supervision_Register_${new Date().toISOString().slice(0, 10)}.xlsx`, sheets);
       toast('Downloaded Supervision Register (.xlsx).');
     } catch (err) {
@@ -580,16 +771,21 @@ export default function ThesisHub() {
         title="Thesis & Dissertation Supervision"
         sub="Track supervisees, annotate PDF/Word chapters, log meetings, and notify students automatically"
       >
+        {projects.length > 0 && (
+          <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
+            <Icon name="award" size={15} /> Score Sheet ({totalStudentsCount})
+          </button>
+        )}
+        {projects.length > 0 && (
+          <button type="button" className="btn btn-sm" onClick={exportSupervisionRegisterExcel}>
+            <Icon name="download" size={15} /> Register (.xlsx)
+          </button>
+        )}
         <button type="button" className="btn btn-sm" onClick={() => setBulkOpen(true)}>
           <Icon name="upload" size={15} /> Bulk Import
         </button>
-        {projects.length > 0 && (
-          <button type="button" className="btn btn-sm" onClick={exportSupervisionRegisterExcel}>
-            <Icon name="download" size={15} /> Export Register (.xlsx)
-          </button>
-        )}
         <button type="button" className="btn btn-sm btn-primary" onClick={() => setAddOpen(true)}>
-          <Icon name="plus" size={15} /> Add Supervisee
+          <Icon name="plus" size={15} /> Add Supervisee / Group
         </button>
       </Topbar>
 
@@ -597,8 +793,8 @@ export default function ThesisHub() {
         {/* KPI Command Strip */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 12 }}>
           <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'all' ? 'var(--teal)' : undefined }} onClick={() => setFilterMode('all')}>
-            <span className="tiny muted">Active Supervisees</span>
-            <strong className="mono" style={{ fontSize: 24 }}>{cohort.totalSupervisees}</strong>
+            <span className="tiny muted">Projects / Students</span>
+            <strong className="mono" style={{ fontSize: 24 }}>{cohort.totalSupervisees} <span className="tiny muted" style={{ fontSize: 13 }}>({totalStudentsCount} students)</span></strong>
             <span className="tiny muted">Avg progress {cohort.avgProgressPct}%</span>
           </button>
           <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'pending' ? '#d97706' : undefined }} onClick={() => setFilterMode(filterMode === 'pending' ? 'all' : 'pending')}>
@@ -673,6 +869,8 @@ export default function ThesisHub() {
                 filteredProjects.map((p) => {
                   const h = cohort.healthById[p.id] || {};
                   const selected = activeProject?.id === p.id;
+                  const pMembers = getProjectMembersList(p, membersByProj);
+                  const isGrp = Boolean(p.is_group || pMembers.length > 1);
                   return (
                     <button
                       key={p.id}
@@ -688,10 +886,18 @@ export default function ThesisHub() {
                       }}
                     >
                       <div className="between" style={{ gap: 8 }}>
-                        <strong className="small">{p.student_name}</strong>
-                        <span className="badge badge-blue" style={{ fontSize: 10 }}>{p.degree_level}</span>
+                        <strong className="small">{formatProjectDisplayLabel(p, pMembers)}</strong>
+                        <div className="row" style={{ gap: 4 }}>
+                          {isGrp && <span className="badge badge-teal" style={{ fontSize: 10 }}>Group · {pMembers.length}</span>}
+                          <span className="badge badge-blue" style={{ fontSize: 10 }}>{p.degree_level}</span>
+                        </div>
                       </div>
-                      <div className="mono tiny muted">{p.student_index_no}{p.academic_year ? ` · ${p.academic_year}` : ''}</div>
+                      <div className="mono tiny muted">
+                        {isGrp
+                          ? pMembers.map((m) => m.student_index_no).slice(0, 3).join(', ') + (pMembers.length > 3 ? ` +${pMembers.length - 3}` : '')
+                          : p.student_index_no}
+                        {p.academic_year ? ` · ${p.academic_year}` : ''}
+                      </div>
                       <div className="tiny" style={{ color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                         {p.title}
                       </div>
@@ -720,13 +926,17 @@ export default function ThesisHub() {
                 <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
                   <div className="stack-sm" style={{ gap: 4 }}>
                     <div className="row-wrap" style={{ gap: 8 }}>
-                      <h2 style={{ margin: 0 }}>{activeProject.student_name}</h2>
-                      <span className="mono small muted">({activeProject.student_index_no})</span>
+                      <h2 style={{ margin: 0 }}>{activeDisplayLabel}</h2>
+                      {activeIsGroup ? (
+                        <span className="badge badge-teal">Group · {activeMembers.length} Members</span>
+                      ) : (
+                        <span className="mono small muted">({activeProject.student_index_no})</span>
+                      )}
                       <span className="badge badge-blue">{activeProject.degree_level}</span>
                       <span className={`badge ${ETHICS_STATUS_META[activeProject.ethics_status]?.cls || 'badge-muted'}`}>
                         {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}
                       </span>
-                      {!activeProject.student_id && (
+                      {!activeIsGroup && !activeProject.student_id && (
                         <span className="badge badge-amber" title="Student has not yet activated their account">Not Activated Yet</span>
                       )}
                     </div>
@@ -735,8 +945,25 @@ export default function ThesisHub() {
                       {activeProject.programme || 'PSCM'} · Progress: <strong>{activeHealth.progressPct || 0}%</strong> ({activeHealth.approvedCount || 0}/{activeHealth.totalMilestones || 0} chapters approved)
                       {activeProject.target_defence_date ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}` : ''}
                     </div>
+                    {activeIsGroup && (
+                      <div className="row-wrap" style={{ gap: 6, marginTop: 4 }}>
+                        {activeMembers.map((m) => (
+                          <span
+                            key={m.id || m.student_index_no}
+                            className={`badge ${m.student_id ? 'badge-muted' : 'badge-amber'}`}
+                            style={{ fontSize: 11 }}
+                            title={m.student_id ? 'Account activated' : 'Student has not activated their portal account yet'}
+                          >
+                            {m.student_name} ({m.student_index_no}){m.is_leader ? ' ★' : ''}{m.student_id ? '' : ' · Pending'}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="row-wrap" style={{ gap: 8 }}>
+                    <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
+                      <Icon name="award" size={14} /> Score Sheet
+                    </button>
                     <button type="button" className="btn btn-sm" onClick={exportAuditDossierPdf}>
                       <Icon name="printer" size={14} /> Supervision Dossier PDF
                     </button>
@@ -750,7 +977,7 @@ export default function ThesisHub() {
                     { id: 'chapters', label: `Chapters & Reviews (${activeSubs.length})` },
                     { id: 'messages', label: `Messages (${activeMessages.length})` },
                     { id: 'meetings', label: `Meeting Log (${activeMeetings.length})` },
-                    { id: 'rubric', label: 'Rubric & Details' },
+                    { id: 'rubric', label: 'Rubric, Members & Scores' },
                   ]}
                 />
 
@@ -798,7 +1025,7 @@ export default function ThesisHub() {
                                       <div className="row-wrap" style={{ gap: 8 }}>
                                         <span className="badge badge-blue mono">v{sub.version_no}</span>
                                         <strong className="small">{sub.file_name}</strong>
-                                        <span className="tiny muted">{fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}</span>
+                                        <span className="tiny muted">{sub.uploaded_by_name ? `by ${sub.uploaded_by_name} · ` : ''}{fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}</span>
                                       </div>
                                       <div className="row-wrap" style={{ gap: 6 }}>
                                         {(fileKind === 'pdf' || fileKind === 'docx') && (
@@ -1022,11 +1249,23 @@ export default function ThesisHub() {
                               <span className="badge badge-blue">{mt.mode === 'in_person' ? 'In-Person' : mt.mode === 'online' ? 'Online' : 'Phone'}</span>
                               {mt.next_meeting_date && <span className="tiny muted">Next: {fmtDate(mt.next_meeting_date)}</span>}
                             </div>
-                            {mt.student_acknowledged_at ? (
-                              <span className="badge badge-teal">Student Acknowledged ✓</span>
-                            ) : (
-                              <span className="badge badge-amber">Awaiting Student Ack</span>
-                            )}
+                            {(() => {
+                              const acks = Array.isArray(mt.acknowledged_by) ? mt.acknowledged_by : [];
+                              if (activeIsGroup) {
+                                return acks.length > 0 ? (
+                                  <span className="badge badge-teal" title={acks.map((a) => a.name || a.index_no).join(', ')}>
+                                    Acknowledged: {acks.length}/{activeMembers.length} ({acks.map((a) => (a.name || a.index_no).split(' ')[0]).join(', ')})
+                                  </span>
+                                ) : (
+                                  <span className="badge badge-amber">Awaiting Group Ack (0/{activeMembers.length})</span>
+                                );
+                              }
+                              return mt.student_acknowledged_at ? (
+                                <span className="badge badge-teal">Student Acknowledged ✓</span>
+                              ) : (
+                                <span className="badge badge-amber">Awaiting Student Ack</span>
+                              );
+                            })()}
                           </div>
                           <div className="small pre">{mt.summary}</div>
                           {Array.isArray(mt.action_items) && mt.action_items.length > 0 && (
@@ -1047,8 +1286,70 @@ export default function ThesisHub() {
                   const rub = computeThesisRubricTotal(metaDraft.rubric_scores);
                   return (
                     <div className="stack">
+                      {/* Group Members Manager (works for Groups AND lets you convert a solo project into a Group) */}
+                      <div className="card-soft stack-sm" style={{ padding: 14 }}>
+                        <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                          <strong className="small">
+                            {activeIsGroup ? `Research Group Members (${activeMembers.length})` : 'Supervisee & Group Members'}
+                          </strong>
+                          <span className="tiny muted">Add a second student anytime to convert into a shared Thesis Group</span>
+                        </div>
+                        <div className="stack-sm" style={{ gap: 6 }}>
+                          {activeMembers.map((m) => (
+                            <div key={m.id || m.student_index_no} className="between card" style={{ padding: '8px 12px', gap: 8 }}>
+                              <div className="row-wrap" style={{ gap: 8 }}>
+                                <strong className="small">{m.student_name}</strong>
+                                <span className="mono tiny muted">{m.student_index_no}</span>
+                                {m.is_leader && <span className="badge badge-teal" style={{ fontSize: 10 }}>Lead</span>}
+                                <span className={`badge ${m.student_id ? 'badge-blue' : 'badge-amber'}`} style={{ fontSize: 10 }}>
+                                  {m.student_id ? 'Activated' : 'Not Activated Yet'}
+                                </span>
+                              </div>
+                              {activeMembers.length > 1 && !String(m.id || '').startsWith('fallback-') && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  style={{ color: 'var(--red)' }}
+                                  disabled={removingMemberId === m.id}
+                                  onClick={() => handleRemoveMember(m)}
+                                >
+                                  <Icon name="trash" size={13} /> Remove
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <form onSubmit={handleAddMemberToProject} className="row-wrap" style={{ gap: 8 }}>
+                          <input
+                            className="input mono"
+                            style={{ width: 165, minHeight: 34, fontSize: 13 }}
+                            placeholder="Add Index No."
+                            value={newMemberIdx}
+                            onChange={(e) => setNewMemberIdx(e.target.value)}
+                          />
+                          <input
+                            className="input"
+                            style={{ flex: 1, minWidth: 180, minHeight: 34, fontSize: 13 }}
+                            placeholder="Student Full Name"
+                            value={newMemberName}
+                            onChange={(e) => setNewMemberName(e.target.value)}
+                          />
+                          <button type="submit" className="btn btn-sm" disabled={addingMember || !newMemberIdx.trim()}>
+                            <Icon name="plus" size={14} /> {addingMember ? 'Adding…' : 'Add Member'}
+                          </button>
+                        </form>
+                      </div>
+
                       <div className="card-soft stack-sm" style={{ padding: 14 }}>
                         <strong className="small">Thesis Metadata & Clearance</strong>
+                        {activeIsGroup && (
+                          <input
+                            className="input"
+                            placeholder="Group Name (e.g., BSc Group 1)"
+                            value={metaDraft.group_name || ''}
+                            onChange={(e) => setMetaDraft((d) => ({ ...d, group_name: e.target.value }))}
+                          />
+                        )}
                         <input
                           className="input"
                           placeholder="Approved Thesis / Dissertation Title"
@@ -1125,12 +1426,109 @@ export default function ThesisHub() {
                         </div>
                       </div>
 
+                      {/* Per-Student Individual Viva & Final Score Breakdown */}
+                      <div className="card-soft stack-sm" style={{ padding: 14 }}>
+                        <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                          <div>
+                            <strong className="small">Individual Student Score Breakdown (Viva & Contribution)</strong>
+                            <div className="tiny muted">
+                              Written Report (/{WRITTEN_RUBRIC_MAX}) inherits from the first 5 rubric criteria above. Enter each member’s Individual Viva (/{VIVA_RUBRIC_MAX}) & optional adjustment below.
+                            </div>
+                          </div>
+                          <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
+                            <Icon name="download" size={14} /> Full Cohort Score Sheet
+                          </button>
+                        </div>
+                        <div style={{ overflowX: 'auto' }}>
+                          <table className="table" style={{ width: '100%', fontSize: 12.5 }}>
+                            <thead>
+                              <tr>
+                                <th style={{ textAlign: 'left', padding: '6px' }}>Student</th>
+                                <th style={{ textAlign: 'right', padding: '6px' }}>Written /{WRITTEN_RUBRIC_MAX}</th>
+                                <th style={{ textAlign: 'right', padding: '6px' }}>Viva /{VIVA_RUBRIC_MAX}</th>
+                                <th style={{ textAlign: 'right', padding: '6px' }}>Adj.</th>
+                                <th style={{ textAlign: 'right', padding: '6px' }}>Final /100</th>
+                                <th style={{ textAlign: 'left', padding: '6px' }}>Private Examiner Remark</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {activeMembers.map((m) => {
+                                const idxKey = String(m.student_index_no || '').toUpperCase();
+                                const sc = memberScoreDrafts[idxKey] || { written_score: '', viva_score: '', contribution_adj: 0, remarks: '' };
+                                const previewProj = { ...activeProject, rubric_scores: metaDraft.rubric_scores || {} };
+                                const calc = computeStudentThesisScore(previewProj, sc);
+                                return (
+                                  <tr key={idxKey} style={{ borderTop: '1px solid var(--line)' }}>
+                                    <td style={{ padding: '6px' }}>
+                                      <div style={{ fontWeight: 600 }}>{m.student_name}</div>
+                                      <div className="mono tiny muted">{m.student_index_no}{m.is_leader && activeIsGroup ? ' · Lead' : ''}</div>
+                                    </td>
+                                    <td style={{ padding: '6px', textAlign: 'right' }}>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={WRITTEN_RUBRIC_MAX}
+                                        step={0.5}
+                                        className="input mono"
+                                        style={{ width: 64, minHeight: 30, padding: '2px 6px', textAlign: 'right', fontSize: 12 }}
+                                        placeholder={calc.written !== null && !calc.isIndividualWrittenOverride ? String(calc.written) : '—'}
+                                        value={sc.written_score}
+                                        onChange={(e) => setMemberScoreDrafts((prev) => ({ ...prev, [idxKey]: { ...sc, written_score: e.target.value } }))}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '6px', textAlign: 'right' }}>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={VIVA_RUBRIC_MAX}
+                                        step={0.5}
+                                        className="input mono"
+                                        style={{ width: 58, minHeight: 30, padding: '2px 6px', textAlign: 'right', fontSize: 12 }}
+                                        placeholder={calc.viva !== null && !calc.isIndividualVivaOverride ? String(calc.viva) : '—'}
+                                        value={sc.viva_score}
+                                        onChange={(e) => setMemberScoreDrafts((prev) => ({ ...prev, [idxKey]: { ...sc, viva_score: e.target.value } }))}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '6px', textAlign: 'right' }}>
+                                      <input
+                                        type="number"
+                                        min={-20}
+                                        max={20}
+                                        step={0.5}
+                                        className="input mono"
+                                        style={{ width: 56, minHeight: 30, padding: '2px 6px', textAlign: 'right', fontSize: 12 }}
+                                        value={sc.contribution_adj}
+                                        onChange={(e) => setMemberScoreDrafts((prev) => ({ ...prev, [idxKey]: { ...sc, contribution_adj: e.target.value } }))}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                      <strong className="mono" style={{ color: calc.finalScore !== null ? 'var(--teal)' : 'var(--muted)' }}>
+                                        {calc.finalScore !== null ? `${calc.finalScore} (${calc.grade})` : '—'}
+                                      </strong>
+                                    </td>
+                                    <td style={{ padding: '6px', minWidth: 160 }}>
+                                      <input
+                                        className="input"
+                                        style={{ width: '100%', minHeight: 30, padding: '2px 8px', fontSize: 12 }}
+                                        placeholder="Oral defence / contribution remark…"
+                                        value={sc.remarks}
+                                        onChange={(e) => setMemberScoreDrafts((prev) => ({ ...prev, [idxKey]: { ...sc, remarks: e.target.value } }))}
+                                      />
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
                       <div className="between">
                         <button type="button" className="btn btn-sm" style={{ color: 'var(--red)' }} onClick={() => setDeleteTarget(activeProject)}>
-                          <Icon name="trash" size={14} /> Remove Supervisee
+                          <Icon name="trash" size={14} /> {activeIsGroup ? 'Remove Group' : 'Remove Supervisee'}
                         </button>
                         <button type="button" className="btn btn-primary" disabled={savingMeta} onClick={saveProjectMetaAndRubric}>
-                          {savingMeta ? 'Saving…' : 'Save Details & Rubric'}
+                          {savingMeta ? 'Saving…' : 'Save Details, Rubric & Scores'}
                         </button>
                       </div>
                     </div>
@@ -1142,28 +1540,145 @@ export default function ThesisHub() {
         )}
       </div>
 
-      {/* Add Supervisee Modal */}
+      {/* Add Supervisee or Group Modal */}
       {addOpen && (
         <Modal
-          title="Add Thesis Supervisee"
+          title={addMode === 'group' ? 'Add Undergraduate / Research Thesis Group' : 'Add Thesis Supervisee'}
+          wide={addMode === 'group'}
           onClose={() => setAddOpen(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setAddOpen(false)}>Cancel</button>
               <button type="button" className="btn btn-primary" disabled={adding} onClick={handleAddSupervisee}>
-                {adding ? 'Creating…' : 'Create Supervision Workspace'}
+                {adding ? 'Creating…' : addMode === 'group' ? 'Create Group Workspace' : 'Create Supervision Workspace'}
               </button>
             </>
           }
         >
           <form onSubmit={handleAddSupervisee} className="stack-sm">
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${addMode === 'individual' ? 'btn-primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setAddMode('individual')}
+              >
+                Individual Student (MSc / PhD / Solo)
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${addMode === 'group' ? 'btn-primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setAddMode('group')}
+              >
+                Undergraduate Thesis Group (2+ Students)
+              </button>
+            </div>
+
             <div className="notice notice-info tiny">
-              Students are automatically added to your portal roster so even non-course supervisees can activate their account with their Index Number.
+              {addMode === 'group'
+                ? 'All group members share one workspace, see your inline PDF/Word comments, receive instant notifications, and get individual Viva & Final scores on the Score Sheet.'
+                : 'Students are automatically added to your portal roster so even non-course supervisees can activate their account with their Index Number.'}
             </div>
-            <div className="row-wrap" style={{ gap: 8 }}>
-              <input className="input mono" style={{ flex: 1 }} placeholder="Student Index No. *" value={newForm.index_no} onChange={(e) => setNewForm((f) => ({ ...f, index_no: e.target.value }))} required />
-              <input className="input" style={{ flex: 1.5 }} placeholder="Student Full Name *" value={newForm.student_name} onChange={(e) => setNewForm((f) => ({ ...f, student_name: e.target.value }))} required />
-            </div>
+
+            {addMode === 'individual' ? (
+              <div className="row-wrap" style={{ gap: 8 }}>
+                <input className="input mono" style={{ flex: 1 }} placeholder="Student Index No. *" value={newForm.index_no} onChange={(e) => setNewForm((f) => ({ ...f, index_no: e.target.value }))} required />
+                <input className="input" style={{ flex: 1.5 }} placeholder="Student Full Name *" value={newForm.student_name} onChange={(e) => setNewForm((f) => ({ ...f, student_name: e.target.value }))} required />
+              </div>
+            ) : (
+              <div className="stack-sm">
+                <input
+                  className="input"
+                  placeholder="Group Name (e.g., BSc PSCM Group 1)"
+                  value={newForm.group_name}
+                  onChange={(e) => setNewForm((f) => ({ ...f, group_name: e.target.value }))}
+                />
+                <div className="card-soft stack-sm" style={{ padding: 10 }}>
+                  <div className="between">
+                    <strong className="tiny">Group Members (Index No. & Full Name)</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setGroupMembersDraft((prev) => [...prev, { index_no: '', student_name: '', is_leader: false }])}
+                    >
+                      <Icon name="plus" size={13} /> Add Row
+                    </button>
+                  </div>
+                  {groupMembersDraft.map((m, idx) => (
+                    <div key={idx} className="row" style={{ gap: 6, alignItems: 'center' }}>
+                      <input
+                        type="radio"
+                        name="group_lead"
+                        checked={Boolean(m.is_leader)}
+                        title="Group Leader"
+                        onChange={() => setGroupMembersDraft((prev) => prev.map((x, i) => ({ ...x, is_leader: i === idx })))}
+                      />
+                      <input
+                        className="input mono"
+                        style={{ flex: 1, minHeight: 34, fontSize: 13 }}
+                        placeholder={`Member ${idx + 1} Index No.`}
+                        value={m.index_no}
+                        onChange={(e) => setGroupMembersDraft((prev) => prev.map((x, i) => (i === idx ? { ...x, index_no: e.target.value } : x)))}
+                      />
+                      <input
+                        className="input"
+                        style={{ flex: 1.5, minHeight: 34, fontSize: 13 }}
+                        placeholder="Full Name"
+                        value={m.student_name}
+                        onChange={(e) => setGroupMembersDraft((prev) => prev.map((x, i) => (i === idx ? { ...x, student_name: e.target.value } : x)))}
+                      />
+                      {groupMembersDraft.length > 2 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ color: 'var(--red)', padding: '4px 8px' }}
+                          onClick={() => setGroupMembersDraft((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                    <input
+                      className="input mono"
+                      style={{ flex: 1, minHeight: 32, fontSize: 12 }}
+                      placeholder="Quick paste from Excel: PSCM/22/01, Ama Mensah (one per line via box below? Or click Paste)"
+                      value={groupPasteText}
+                      onChange={(e) => setGroupPasteText(e.target.value)}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData('text') || '';
+                        if (pasted.includes('\n')) {
+                          e.preventDefault();
+                          const parsed = parseGroupMembersText(pasted);
+                          if (parsed.length) {
+                            setGroupMembersDraft(parsed);
+                            setGroupPasteText('');
+                            toast(`Loaded ${parsed.length} group members from clipboard.`);
+                          }
+                        }
+                      }}
+                    />
+                    {groupPasteText.trim() && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          const parsed = parseGroupMembersText(groupPasteText);
+                          if (parsed.length) {
+                            setGroupMembersDraft(parsed);
+                            setGroupPasteText('');
+                          }
+                        }}
+                      >
+                        Apply
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
             <input className="input" placeholder="Working Thesis / Dissertation Title" value={newForm.title} onChange={(e) => setNewForm((f) => ({ ...f, title: e.target.value }))} />
             <div className="row-wrap" style={{ gap: 8 }}>
               <select className="select" style={{ width: 120 }} value={newForm.degree_level} onChange={(e) => setNewForm((f) => ({ ...f, degree_level: e.target.value }))}>
@@ -1218,20 +1733,56 @@ export default function ThesisHub() {
         </Modal>
       )}
 
+      {/* Cohort Score Sheet Modal */}
+      {scoreSheetOpen && (
+        <ThesisScoreSheetModal
+          projects={projects}
+          membersByProj={membersByProj}
+          memberScoresByProj={memberScoresByProj}
+          milestonesByProj={milestonesByProj}
+          subsByProj={subsByProj}
+          meetingsByProj={meetingsByProj}
+          supervisorName={profile?.full_name || 'Supervisor'}
+          onSaved={loadAll}
+          onClose={() => setScoreSheetOpen(false)}
+        />
+      )}
+
       {/* SQL Modal */}
       {sqlModalOpen && (
         <Modal title="Thesis Portal Database SQL" wide onClose={() => setSqlModalOpen(false)}>
           <div className="stack-sm">
             <div className="row-wrap" style={{ gap: 8 }}>
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => { navigator.clipboard?.writeText(THESIS_PORTAL_SQL); toast('Copied SQL!'); }}>
-                Copy Full SQL
+              <button type="button" className={`btn btn-sm ${sqlTab === 'group' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('group')}>
+                Group Thesis & Score Sheet SQL (New)
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => downloadText('thesis-portal.sql', THESIS_PORTAL_SQL, 'application/sql')}>
-                Download thesis-portal.sql
+              <button type="button" className={`btn btn-sm ${sqlTab === 'base' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('base')}>
+                Base Thesis Portal SQL
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL);
+                  toast('Copied SQL to clipboard!');
+                }}
+              >
+                Copy SQL
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => downloadText(
+                  sqlTab === 'group' ? 'thesis-groups-scoresheet.sql' : 'thesis-portal.sql',
+                  sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL,
+                  'application/sql',
+                )}
+              >
+                Download .sql
               </button>
             </div>
             <pre className="mono tiny" style={{ maxHeight: 360, overflow: 'auto', padding: 12, background: 'var(--surface-2)', borderRadius: 8 }}>
-              {THESIS_PORTAL_SQL}
+              {sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL}
             </pre>
           </div>
         </Modal>
