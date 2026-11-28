@@ -10,6 +10,7 @@ import { LAB_CONCEPT_GUIDES, LAB_TRACK_META } from '../../lib/labScoringBridge.j
 import { buildLecturerFacilitationGuide } from '../../lib/labMilestone8Engine.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
 import AssignLabModal from '../../components/labs/AssignLabModal.jsx';
+import LabVisualHeader from '../../components/labs/LabVisualHeader.jsx';
 
 const LabRunnerModal = lazy(() => import('../../components/labs/LabRunnerModal.jsx'));
 const LiveLabSessionModal = lazy(() => import('../../components/labs/LiveLabSessionModal.jsx'));
@@ -116,14 +117,16 @@ export default function LabsHub() {
       <div className="page stack-lg">
         {error && <ErrorNote error={error} onRetry={reload} />}
 
-        {/* Domain Filter & Live Session Toolbar */}
-        <div className="card-soft between" style={{ padding: '12px 16px', flexWrap: 'wrap', gap: 12 }}>
-          <div className="row-wrap" style={{ gap: 6 }}>
+        {/* Studio Domain Filter & Live Session Toolbar */}
+        <div className="lab-studio-toolbar">
+          <div className="lab-seg-group" role="tablist" aria-label="Laboratory discipline filter">
             {LAB_DOMAINS.map((d) => (
               <button
                 key={d.id}
                 type="button"
-                className={`btn btn-sm ${domain === d.id ? 'btn-primary' : ''}`}
+                role="tab"
+                aria-selected={domain === d.id}
+                className={`lab-seg-btn ${domain === d.id ? 'is-active' : ''}`}
                 onClick={() => setDomain(d.id)}
               >
                 {d.label}
@@ -131,22 +134,24 @@ export default function LabsHub() {
             ))}
             <button
               type="button"
-              className={`btn btn-sm ${domain === 'live' ? 'btn-primary' : ''}`}
+              role="tab"
+              aria-selected={domain === 'live'}
+              className={`lab-seg-btn ${domain === 'live' ? 'is-active' : ''}`}
               onClick={() => setDomain('live')}
             >
-              ● Live Classroom Ready ({liveCount})
+              Live Ready ({liveCount})
             </button>
           </div>
-          <div className="row-wrap" style={{ gap: 10 }}>
-            <span className="tiny mono muted">
-              {visibleLabs.length} LABS · {activeCourses.length} ACTIVE CLASS{activeCourses.length === 1 ? '' : 'ES'}
+          <div className="row-wrap" style={{ gap: 12, alignItems: 'center' }}>
+            <span className="lab-meta-line">
+              {visibleLabs.length} simulations · {activeCourses.length} active class{activeCourses.length === 1 ? '' : 'es'}
             </span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setLiveHostLabId('psis_seven_names')}
             >
-              <Icon name="flask" size={14} /> Host Live Classroom Session
+              <Icon name="flask" size={14} /> Host Live Session
             </button>
           </div>
         </div>
@@ -166,17 +171,17 @@ export default function LabsHub() {
                     className="lab-gallery-card"
                     style={{ '--lab-accent': track.accent }}
                   >
+                    <LabVisualHeader lab={lab} />
                     <div className="stack-xs">
-                      <div className="between" style={{ gap: 8, alignItems: 'center' }}>
-                        <span className="tiny mono" style={{ fontWeight: 700, color: track.accent }}>
-                          {lab.code}
-                        </span>
-                        <span className="tiny mono muted">
-                          {lab.supportsLiveClassroom ? '● LIVE CLASS' : lab.duration}
-                        </span>
+                      <div className="lab-meta-line">
+                        <strong className="mono" style={{ color: track.accent }}>{lab.code}</strong>
+                        <span>· {lab.duration}</span>
+                        {lab.supportsLiveClassroom && (
+                          <span style={{ color: 'var(--teal-700)', fontWeight: 600 }}>· Live Class Ready</span>
+                        )}
                       </div>
 
-                      <h2 style={{ margin: '2px 0 0', fontSize: 17, lineHeight: 1.3 }}>{lab.title}</h2>
+                      <h2 style={{ margin: '2px 0 0', fontSize: 17, lineHeight: 1.3, letterSpacing: '-0.015em' }}>{lab.title}</h2>
 
                       <p className="small muted" style={{ margin: '4px 0 0', lineHeight: 1.45 }}>
                         {lab.summary}

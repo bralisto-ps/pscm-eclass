@@ -8,6 +8,7 @@ import Icon from '../../components/Icon.jsx';
 import { Topbar } from '../../components/Layout.jsx';
 import { Bar, DashboardSkeleton, ErrorNote, Field, Modal, Swatch, useAction, useLoad, useToast } from '../../components/ui.jsx';
 import CloneCourseModal from '../../components/CloneCourseModal.jsx';
+import AtRiskRadarModal from '../../components/AtRiskRadarModal.jsx';
 
 function dayKey(d) {
   const dt = new Date(d);
@@ -317,6 +318,7 @@ export default function Dashboard() {
   const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [hoveredDay, setHoveredDay] = useState(null);
   const [digestOpen, setDigestOpen] = useState(false);
+  const [radarOpen, setRadarOpen] = useState(false);
   const toast = useToast();
 
   const allRows = bundle?.courses || [];
@@ -418,9 +420,14 @@ export default function Dashboard() {
             <Icon name="flask" size={16} /> Software Labs
           </Link>
           {courses.length > 0 && (
-            <button type="button" className="btn" onClick={() => setDigestOpen(true)}>
-              <Icon name="clipboard" size={16} /> <span className="hide-xs">Weekly digest</span>
-            </button>
+            <>
+              <button type="button" className="btn" onClick={() => setRadarOpen(true)}>
+                <Icon name="alert" size={16} /> <span className="hide-xs">At-Risk Radar</span>
+              </button>
+              <button type="button" className="btn" onClick={() => setDigestOpen(true)}>
+                <Icon name="clipboard" size={16} /> <span className="hide-xs">Weekly digest</span>
+              </button>
+            </>
           )}
           {!isTA && (
             <>
@@ -854,6 +861,13 @@ export default function Dashboard() {
 
       {creating && <CourseForm onClose={() => setCreating(false)} />}
       {cloning && <CloneCourseModal courses={allRows} onClose={() => setCloning(false)} />}
+      {radarOpen && (
+        <AtRiskRadarModal
+          courses={courses}
+          lecturerName={profile?.full_name || 'Lecturer'}
+          onClose={() => setRadarOpen(false)}
+        />
+      )}
       {digestOpen && bundle && (
         <WeeklyDigestModal
           courses={courses}

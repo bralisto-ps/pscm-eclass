@@ -6,13 +6,17 @@ import { Bar, Confirm, Empty, Loading, Modal, Tabs, useToast } from '../../compo
 import PdfAnnotatorModal from '../../components/PdfAnnotatorModal.jsx';
 import DocxAnnotatorModal from '../../components/DocxAnnotatorModal.jsx';
 import ThesisScoreSheetModal from '../../components/ThesisScoreSheetModal.jsx';
+import ThesisDiffModal from '../../components/ThesisDiffModal.jsx';
+import ThesisSimilarityModal from '../../components/ThesisSimilarityModal.jsx';
+import ThesisDefenceModal from '../../components/ThesisDefenceModal.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { openStoredFile, uploadFile } from '../../lib/files.js';
 import { fmtBytes, fmtDate, fmtDateTime, relative } from '../../lib/format.js';
 import { downloadText, downloadWorkbook } from '../../lib/sheets.js';
 import { rpc, safeFileName, supabase } from '../../lib/supabase.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
-import { THESIS_GROUP_SQL, THESIS_PORTAL_SQL } from '../../lib/allFeaturesSql.js';
+import { THESIS_GROUP_SQL, THESIS_PORTAL_SQL, WORLDCLASS_SUITE_SQL } from '../../lib/allFeaturesSql.js';
+import { computePeerContributionSummary } from '../../lib/thesisWorldClassEngine.js';
 import {
   DEGREE_LEVELS,
   ETHICS_STATUS_META,
@@ -57,6 +61,8 @@ export default function ThesisHub() {
   const [messagesByProj, setMessagesByProj] = useState({});
   const [membersByProj, setMembersByProj] = useState({});
   const [memberScoresByProj, setMemberScoresByProj] = useState({});
+  const [peerReviewsByProj, setPeerReviewsByProj] = useState({});
+  const [schedulesByProj, setSchedulesByProj] = useState({});
 
   // Filters & selection
   const [filterMode, setFilterMode] = useState('all'); // all | pending | silent | defence
@@ -69,7 +75,10 @@ export default function ThesisHub() {
   const [addOpen, setAddOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
-  const [sqlTab, setSqlTab] = useState('group'); // group | base
+  const [defenceOpen, setDefenceOpen] = useState(false);
+  const [diffTarget, setDiffTarget] = useState(null); // { milestone, subs }
+  const [similarityTarget, setSimilarityTarget] = useState(null); // { sub, milestone }
+  const [sqlTab, setSqlTab] = useState('worldclass'); // worldclass | group | base
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [annotatorSub, setAnnotatorSub] = useState(null); // { sub, milestone, kind }
 
@@ -164,18 +173,22 @@ export default function ThesisHub() {
         setMessagesByProj({});
         setMembersByProj({});
         setMemberScoresByProj({});
+        setPeerReviewsByProj({});
+        setSchedulesByProj({});
         setLoading(false);
         return;
       }
 
       const ids = list.map((p) => p.id);
-      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes] = await Promise.all([
+      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes, peerRes, schedRes] = await Promise.all([
         supabase.from('thesis_milestones').select('*').in('project_id', ids).order('sort_order', { ascending: true }),
         supabase.from('thesis_submissions').select('*').in('project_id', ids).order('version_no', { ascending: false }),
         supabase.from('thesis_meetings').select('*').in('project_id', ids).order('meeting_date', { ascending: false }),
         supabase.from('thesis_messages').select('*').in('project_id', ids).order('created_at', { ascending: true }),
         supabase.from('thesis_members').select('*').in('project_id', ids).order('is_leader', { ascending: false }).then((r) => (r.error ? { data: [] } : r)),
         supabase.from('thesis_member_scores').select('*').in('project_id', ids).then((r) => (r.error ? { data: [] } : r)),
+        supabase.from('thesis_peer_reviews').select('*').in('project_id', ids).then((r) => (r.error ? { data: [] } : r)),
+        supabase.from('thesis_defence_schedules').select('*').in('project_id', ids).then((r) => (r.error ? { data: [] } : r)),
       ]);
 
       const groupBy = (rows = []) => {
@@ -187,12 +200,19 @@ export default function ThesisHub() {
         return map;
       };
 
+      const schedMap = {};
+      for (const sc of schedRes.data || []) {
+        schedMap[sc.project_id] = sc;
+      }
+
       setMilestonesByProj(groupBy(mRes.data));
       setSubsByProj(groupBy(sRes.data));
       setMeetingsByProj(groupBy(mtRes.data));
       setMessagesByProj(groupBy(msgRes.data));
       setMembersByProj(groupBy(memRes.data));
       setMemberScoresByProj(groupBy(scoreRes.data));
+      setPeerReviewsByProj(groupBy(peerRes.data));
+      setSchedulesByProj(schedMap);
 
       const qp = searchParams.get('project');
       setSelectedId((prev) => {
@@ -254,6 +274,11 @@ export default function ThesisHub() {
   );
   const activeIsGroup = Boolean(activeProject?.is_group || activeMembers.length > 1);
   const activeDisplayLabel = activeProject ? formatProjectDisplayLabel(activeProject, activeMembers) : '';
+  const activePeerSummary = useMemo(
+    () => (activeProject && activeIsGroup ? computePeerContributionSummary(activeMembers, peerReviewsByProj[activeProject.id] || []) : null),
+    [activeProject, activeIsGroup, activeMembers, peerReviewsByProj],
+  );
+  const activeSchedule = activeProject ? schedulesByProj[activeProject.id] || null : null;
 
   useEffect(() => {
     if (activeProject) {
@@ -772,6 +797,11 @@ export default function ThesisHub() {
         sub="Track supervisees, annotate PDF/Word chapters, log meetings, and notify students automatically"
       >
         {projects.length > 0 && (
+          <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
+            <Icon name="calendar" size={15} /> Viva / Defence ({Object.keys(schedulesByProj).length})
+          </button>
+        )}
+        {projects.length > 0 && (
           <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
             <Icon name="award" size={15} /> Score Sheet ({totalStudentsCount})
           </button>
@@ -790,31 +820,31 @@ export default function ThesisHub() {
       </Topbar>
 
       <div className="page stack">
-        {/* KPI Command Strip */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 12 }}>
-          <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'all' ? 'var(--teal)' : undefined }} onClick={() => setFilterMode('all')}>
+        {/* Editorial Supervision KPI Strip */}
+        <div className="thesis-kpi-strip">
+          <button type="button" className={`thesis-kpi-tile ${filterMode === 'all' ? 'is-active' : ''}`} onClick={() => setFilterMode('all')}>
             <span className="tiny muted">Projects / Students</span>
-            <strong className="mono" style={{ fontSize: 24 }}>{cohort.totalSupervisees} <span className="tiny muted" style={{ fontSize: 13 }}>({totalStudentsCount} students)</span></strong>
+            <strong className="mono" style={{ fontSize: 22 }}>{cohort.totalSupervisees} <span className="tiny muted" style={{ fontSize: 12.5 }}>({totalStudentsCount} total)</span></strong>
             <span className="tiny muted">Avg progress {cohort.avgProgressPct}%</span>
           </button>
-          <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'pending' ? '#d97706' : undefined }} onClick={() => setFilterMode(filterMode === 'pending' ? 'all' : 'pending')}>
+          <button type="button" className={`thesis-kpi-tile ${filterMode === 'pending' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'pending' ? 'all' : 'pending')}>
             <span className="tiny muted">Needs My Review</span>
-            <strong className="mono" style={{ fontSize: 24, color: cohort.pendingReviews > 0 ? '#d97706' : 'var(--teal)' }}>{cohort.pendingReviews}</strong>
-            <span className="tiny muted">{cohort.pendingReviews ? 'Click to filter queue' : 'All drafts reviewed'}</span>
+            <strong className="mono" style={{ fontSize: 22, color: cohort.pendingReviews > 0 ? '#d97706' : 'var(--teal-700)' }}>{cohort.pendingReviews}</strong>
+            <span className="tiny muted">{cohort.pendingReviews ? 'Filter review queue' : 'All drafts reviewed'}</span>
           </button>
-          <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'silent' ? 'var(--red)' : undefined }} onClick={() => setFilterMode(filterMode === 'silent' ? 'all' : 'silent')}>
+          <button type="button" className={`thesis-kpi-tile ${filterMode === 'silent' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'silent' ? 'all' : 'silent')}>
             <span className="tiny muted">Silent 14+ Days</span>
-            <strong className="mono" style={{ fontSize: 24, color: cohort.silentCount > 0 ? 'var(--red)' : 'var(--muted)' }}>{cohort.silentCount}</strong>
+            <strong className="mono" style={{ fontSize: 22, color: cohort.silentCount > 0 ? 'var(--red)' : 'var(--muted)' }}>{cohort.silentCount}</strong>
             <span className="tiny muted">Needs supervisor check-in</span>
           </button>
-          <div className="card kpi">
+          <div className="thesis-kpi-tile" style={{ cursor: 'default' }}>
             <span className="tiny muted">Avg Turnaround</span>
-            <strong className="mono" style={{ fontSize: 24 }}>{cohort.avgTurnaroundDays !== null ? `${cohort.avgTurnaroundDays}d` : '—'}</strong>
+            <strong className="mono" style={{ fontSize: 22 }}>{cohort.avgTurnaroundDays !== null ? `${cohort.avgTurnaroundDays}d` : '—'}</strong>
             <span className="tiny muted">Submit → feedback SLA</span>
           </div>
-          <button type="button" className="card kpi" style={{ textAlign: 'left', cursor: 'pointer', borderColor: filterMode === 'defence' ? 'var(--teal)' : undefined }} onClick={() => setFilterMode(filterMode === 'defence' ? 'all' : 'defence')}>
+          <button type="button" className={`thesis-kpi-tile ${filterMode === 'defence' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'defence' ? 'all' : 'defence')}>
             <span className="tiny muted">Defence Ready</span>
-            <strong className="mono" style={{ fontSize: 24, color: 'var(--teal)' }}>{cohort.defenceReady}</strong>
+            <strong className="mono" style={{ fontSize: 22, color: 'var(--teal-700)' }}>{cohort.defenceReady}</strong>
             <span className="tiny muted">Completed or ≥95%</span>
           </button>
         </div>
@@ -860,8 +890,8 @@ export default function ThesisHub() {
             Add your BSc, MSc, MBA, MPhil, or PhD supervisees here. Even students not enrolled in your regular courses can activate their PSCM E-Class account and submit chapters directly.
           </Empty>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(270px, 340px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-            {/* Left: Supervisee List */}
+          <div className="thesis-studio-shell">
+            {/* Left: Editorial Supervisee Directory */}
             <div className="stack-sm">
               {filteredProjects.length === 0 ? (
                 <div className="card small muted" style={{ padding: 18 }}>No supervisees match the current filter.</div>
@@ -871,26 +901,19 @@ export default function ThesisHub() {
                   const selected = activeProject?.id === p.id;
                   const pMembers = getProjectMembersList(p, membersByProj);
                   const isGrp = Boolean(p.is_group || pMembers.length > 1);
+                  const sched = schedulesByProj[p.id];
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      className="card stack-sm"
+                      className={`thesis-list-item stack-xs ${selected ? 'is-selected' : ''}`}
                       onClick={() => selectProject(p.id)}
-                      style={{
-                        textAlign: 'left',
-                        padding: 14,
-                        cursor: 'pointer',
-                        borderColor: selected ? 'var(--teal)' : 'var(--line)',
-                        boxShadow: selected ? '0 0 0 2px rgba(15,118,110,0.14)' : undefined,
-                      }}
                     >
-                      <div className="between" style={{ gap: 8 }}>
-                        <strong className="small">{formatProjectDisplayLabel(p, pMembers)}</strong>
-                        <div className="row" style={{ gap: 4 }}>
-                          {isGrp && <span className="badge badge-teal" style={{ fontSize: 10 }}>Group · {pMembers.length}</span>}
-                          <span className="badge badge-blue" style={{ fontSize: 10 }}>{p.degree_level}</span>
-                        </div>
+                      <div className="between" style={{ gap: 8, width: '100%' }}>
+                        <strong className="small" style={{ color: 'var(--text)' }}>{formatProjectDisplayLabel(p, pMembers)}</strong>
+                        <span className="mono tiny" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
+                          {p.degree_level}{isGrp ? ` · ${pMembers.length}` : ''}
+                        </span>
                       </div>
                       <div className="mono tiny muted">
                         {isGrp
@@ -898,18 +921,20 @@ export default function ThesisHub() {
                           : p.student_index_no}
                         {p.academic_year ? ` · ${p.academic_year}` : ''}
                       </div>
-                      <div className="tiny" style={{ color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                      <div className="tiny" style={{ color: 'var(--text)', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                         {p.title}
                       </div>
                       <Bar value={h.progressPct || 0} color={h.progressPct >= 95 ? '#0f766e' : 'var(--teal)'} />
-                      <div className="between tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
-                        <span className="muted">{h.approvedCount || 0}/{h.totalMilestones || 0} approved</span>
+                      <div className="between tiny" style={{ gap: 6, flexWrap: 'wrap', width: '100%' }}>
+                        <span className="muted mono">{h.approvedCount || 0}/{h.totalMilestones || 0} approved</span>
                         {h.pendingReviewCount > 0 ? (
-                          <span className={`badge ${h.slaLevel === 'overdue' ? 'badge-red' : 'badge-amber'}`} style={{ fontSize: 10 }}>
-                            {h.pendingReviewCount} to review{h.oldestPendingDays !== null ? ` · ${h.oldestPendingDays}d` : ''}
+                          <span className="mono" style={{ fontWeight: 700, color: h.slaLevel === 'overdue' ? 'var(--red)' : '#b45309' }}>
+                            ● {h.pendingReviewCount} to review{h.oldestPendingDays !== null ? ` (${h.oldestPendingDays}d)` : ''}
                           </span>
                         ) : h.isSilentRisk ? (
-                          <span className="badge badge-red" style={{ fontSize: 10 }}>Silent {h.inactiveDays}d</span>
+                          <span className="mono" style={{ fontWeight: 700, color: 'var(--red)' }}>▲ Silent {h.inactiveDays}d</span>
+                        ) : sched ? (
+                          <span className="mono" style={{ color: 'var(--teal-700)', fontWeight: 600 }}>Viva {fmtDate(sched.defence_date)}</span>
                         ) : (
                           <span className="muted">{relative(p.updated_at)}</span>
                         )}
@@ -920,52 +945,76 @@ export default function ThesisHub() {
               )}
             </div>
 
-            {/* Right: Selected Supervisee Workspace */}
+            {/* Right: Selected Supervisee Editorial Workstation */}
             {activeProject && (
-              <div className="card stack" style={{ padding: 20 }}>
-                <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
-                  <div className="stack-sm" style={{ gap: 4 }}>
-                    <div className="row-wrap" style={{ gap: 8 }}>
-                      <h2 style={{ margin: 0 }}>{activeDisplayLabel}</h2>
-                      {activeIsGroup ? (
-                        <span className="badge badge-teal">Group · {activeMembers.length} Members</span>
-                      ) : (
-                        <span className="mono small muted">({activeProject.student_index_no})</span>
-                      )}
-                      <span className="badge badge-blue">{activeProject.degree_level}</span>
-                      <span className={`badge ${ETHICS_STATUS_META[activeProject.ethics_status]?.cls || 'badge-muted'}`}>
-                        {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}
-                      </span>
-                      {!activeIsGroup && !activeProject.student_id && (
-                        <span className="badge badge-amber" title="Student has not yet activated their account">Not Activated Yet</span>
-                      )}
-                    </div>
-                    <div className="small" style={{ fontWeight: 600 }}>{activeProject.title}</div>
-                    <div className="tiny muted">
-                      {activeProject.programme || 'PSCM'} · Progress: <strong>{activeHealth.progressPct || 0}%</strong> ({activeHealth.approvedCount || 0}/{activeHealth.totalMilestones || 0} chapters approved)
-                      {activeProject.target_defence_date ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}` : ''}
-                    </div>
-                    {activeIsGroup && (
-                      <div className="row-wrap" style={{ gap: 6, marginTop: 4 }}>
-                        {activeMembers.map((m) => (
-                          <span
-                            key={m.id || m.student_index_no}
-                            className={`badge ${m.student_id ? 'badge-muted' : 'badge-amber'}`}
-                            style={{ fontSize: 11 }}
-                            title={m.student_id ? 'Account activated' : 'Student has not activated their portal account yet'}
-                          >
-                            {m.student_name} ({m.student_index_no}){m.is_leader ? ' ★' : ''}{m.student_id ? '' : ' · Pending'}
-                          </span>
-                        ))}
+              <div className="card stack" style={{ padding: 22 }}>
+                <div className="thesis-exec-header">
+                  <div className="row" style={{ gap: 16, alignItems: 'flex-start', flex: 1, minWidth: 260 }}>
+                    <svg width="62" height="62" viewBox="0 0 62 62" style={{ flexShrink: 0 }} aria-hidden="true">
+                      <circle cx="31" cy="31" r="25" fill="none" stroke="var(--line)" strokeWidth="5" />
+                      <circle
+                        cx="31"
+                        cy="31"
+                        r="25"
+                        fill="none"
+                        stroke="var(--teal-700)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                        strokeDasharray={2 * Math.PI * 25}
+                        strokeDashoffset={(2 * Math.PI * 25) * (1 - (activeHealth.progressPct || 0) / 100)}
+                        transform="rotate(-90 31 31)"
+                      />
+                      <text x="31" y="35" textAnchor="middle" fontSize="13" fontWeight="700" fontFamily="var(--mono)" fill="var(--text)">
+                        {activeHealth.progressPct || 0}%
+                      </text>
+                    </svg>
+                    <div className="stack-xs" style={{ gap: 4, minWidth: 0 }}>
+                      <div className="thesis-meta-row">
+                        <strong className="mono" style={{ color: 'var(--teal-700)' }}>{activeProject.degree_level}</strong>
+                        {activeIsGroup ? (
+                          <span>· Research Group ({activeMembers.length} members)</span>
+                        ) : (
+                          <span className="mono">· {activeProject.student_index_no}</span>
+                        )}
+                        <span>· {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</span>
+                        {!activeIsGroup && !activeProject.student_id && (
+                          <span style={{ color: '#b45309', fontWeight: 600 }}>· Account Pending</span>
+                        )}
                       </div>
-                    )}
+                      <h2 style={{ margin: 0, fontSize: 19, letterSpacing: '-0.02em' }}>{activeDisplayLabel}</h2>
+                      <div className="small" style={{ fontWeight: 500, color: 'var(--text)', lineHeight: 1.4 }}>{activeProject.title}</div>
+                      <div className="tiny muted">
+                        {activeProject.programme || 'PSCM'} · {activeHealth.approvedCount || 0}/{activeHealth.totalMilestones || 0} chapters approved
+                        {activeSchedule
+                          ? ` · Viva: ${fmtDate(activeSchedule.defence_date)} (${String(activeSchedule.start_time || '').slice(0, 5)})${activeSchedule.venue ? ` @ ${activeSchedule.venue}` : ''}`
+                          : activeProject.target_defence_date
+                            ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}`
+                            : ''}
+                      </div>
+                      {activeIsGroup && (
+                        <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.55 }}>
+                          <strong>Members:</strong>{' '}
+                          {activeMembers.map((m, idx) => (
+                            <span key={m.id || m.student_index_no}>
+                              {idx > 0 ? ' · ' : ''}
+                              <span style={{ color: m.student_id ? 'var(--text)' : '#b45309' }}>
+                                {m.student_name} (<span className="mono">{m.student_index_no}</span>){m.is_leader ? ' ★' : ''}{m.student_id ? '' : ' [Pending]'}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="row-wrap" style={{ gap: 8 }}>
+                    <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
+                      <Icon name="calendar" size={14} /> {activeSchedule ? 'Edit Viva' : 'Schedule Viva'}
+                    </button>
                     <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
                       <Icon name="award" size={14} /> Score Sheet
                     </button>
                     <button type="button" className="btn btn-sm" onClick={exportAuditDossierPdf}>
-                      <Icon name="printer" size={14} /> Supervision Dossier PDF
+                      <Icon name="printer" size={14} /> Dossier PDF
                     </button>
                   </div>
                 </div>
@@ -981,21 +1030,34 @@ export default function ThesisHub() {
                   ]}
                 />
 
-                {/* TAB 1: CHAPTERS & SUBMISSIONS */}
+                {/* TAB 1: CHAPTERS & SUBMISSIONS — Editorial Milestone Rail */}
                 {detailTab === 'chapters' && (
-                  <div className="stack">
+                  <div className="thesis-timeline">
                     {activeMilestones.map((m, idx) => {
                       const mSubs = activeSubs.filter((s) => s.milestone_id === m.id);
                       const st = MILESTONE_STATUS_META[m.status] || MILESTONE_STATUS_META.not_started;
+                      const isDone = m.status === 'approved';
+                      const isActive = m.status === 'submitted' || m.status === 'under_review' || m.status === 'revisions_requested';
                       return (
-                        <div key={m.id} className="card-soft stack-sm" style={{ padding: 14, borderLeft: `4px solid ${st.color}` }}>
+                        <div key={m.id} className="thesis-stage-card stack-sm">
+                          <span className={`thesis-stage-node ${isDone ? 'is-done' : isActive ? 'is-active' : ''}`} aria-hidden="true" />
                           <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                            <div className="row-wrap" style={{ gap: 8 }}>
-                              <span className="mono tiny muted">#{idx + 1}</span>
-                              <strong className="small">{m.title}</strong>
-                              <span className={`badge ${st.cls}`}>{st.label}</span>
+                            <div className="thesis-meta-row">
+                              <span className="mono tiny muted">Stage {idx + 1}</span>
+                              <strong className="small" style={{ color: 'var(--text)' }}>{m.title}</strong>
+                              <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>· {st.label}</span>
                             </div>
-                            <div className="row" style={{ gap: 6 }}>
+                            <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                              {mSubs.length >= 2 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => setDiffTarget({ milestone: m, subs: mSubs })}
+                                  title="Compare revisions word-by-word between drafts"
+                                >
+                                  <Icon name="layers" size={13} /> Compare v1→v{mSubs.length}
+                                </button>
+                              )}
                               <span className="tiny muted">Due:</span>
                               <input
                                 type="date"
@@ -1029,14 +1091,24 @@ export default function ThesisHub() {
                                       </div>
                                       <div className="row-wrap" style={{ gap: 6 }}>
                                         {(fileKind === 'pdf' || fileKind === 'docx') && (
-                                          <button
-                                            type="button"
-                                            className="btn btn-sm btn-primary"
-                                            onClick={() => setAnnotatorSub({ sub, milestone: m, kind: fileKind })}
-                                          >
-                                            <Icon name="edit" size={14} /> {fileKind === 'pdf' ? 'Annotate PDF' : 'Annotate Word'}
-                                            {anns.length > 0 ? ` (${anns.length}${unresolved ? ` · ${unresolved} open` : ' ✓'})` : ''}
-                                          </button>
+                                          <>
+                                            <button
+                                              type="button"
+                                              className="btn btn-sm btn-primary"
+                                              onClick={() => setAnnotatorSub({ sub, milestone: m, kind: fileKind })}
+                                            >
+                                              <Icon name="edit" size={14} /> {fileKind === 'pdf' ? 'Annotate PDF' : 'Annotate Word'}
+                                              {anns.length > 0 ? ` (${anns.length}${unresolved ? ` · ${unresolved} open` : ' ✓'})` : ''}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="btn btn-sm"
+                                              onClick={() => setSimilarityTarget({ sub, milestone: m })}
+                                              title="Scan this draft against all cohort & past theses for overlapping passages"
+                                            >
+                                              <Icon name="search" size={13} /> Similarity
+                                            </button>
+                                          </>
                                         )}
                                         <button
                                           type="button"
@@ -1426,6 +1498,94 @@ export default function ThesisHub() {
                         </div>
                       </div>
 
+                      {/* Confidential Peer Contribution Summary (Group Theses) */}
+                      {activeIsGroup && activePeerSummary && (
+                        <div className="card-soft stack-sm" style={{ padding: 14 }}>
+                          <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                            <div>
+                              <strong className="small">Confidential Peer Contribution Evaluation</strong>
+                              <div className="tiny muted">
+                                {activePeerSummary.respondedCount} of {activePeerSummary.totalMembers} teammates submitted confidential ratings
+                                {activePeerSummary.groupMean !== null ? ` · Group Mean: ${activePeerSummary.groupMean}/5` : ''}
+                                {activePeerSummary.freeRiderCount > 0 ? ` · ${activePeerSummary.freeRiderCount} member flagged for low contribution` : ''}
+                              </div>
+                            </div>
+                            {activePeerSummary.respondedCount > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => {
+                                  setMemberScoreDrafts((prev) => {
+                                    const next = { ...prev };
+                                    for (const pm of activePeerSummary.members) {
+                                      if (pm.overallAvg === null) continue;
+                                      const k = String(pm.student_index_no || '').toUpperCase();
+                                      const cur = next[k] || { written_score: '', viva_score: '', contribution_adj: 0, remarks: '' };
+                                      next[k] = { ...cur, contribution_adj: pm.suggestedAdj };
+                                    }
+                                    return next;
+                                  });
+                                  toast('Applied suggested peer contribution adjustments below. Click Save to persist.');
+                                }}
+                              >
+                                <Icon name="users" size={13} /> Apply Peer Adjustments
+                              </button>
+                            )}
+                          </div>
+                          {activePeerSummary.respondedCount === 0 ? (
+                            <div className="tiny muted">
+                              No teammates have submitted their confidential peer check yet. Students can complete it under their <strong>Peer Check</strong> tab.
+                            </div>
+                          ) : (
+                            <div style={{ overflowX: 'auto' }}>
+                              <table className="table" style={{ width: '100%', fontSize: 12.5 }}>
+                                <thead>
+                                  <tr>
+                                    <th style={{ textAlign: 'left', padding: '6px' }}>Member</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Research</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Writing</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Reliability</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Teamwork</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Overall</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Factor</th>
+                                    <th style={{ textAlign: 'right', padding: '6px' }}>Suggested Adj.</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {activePeerSummary.members.map((pm) => (
+                                    <tr key={pm.student_index_no} style={{ borderTop: '1px solid var(--line)' }}>
+                                      <td style={{ padding: '6px' }}>
+                                        <div style={{ fontWeight: 600 }}>
+                                          {pm.student_name}{' '}
+                                          {pm.isFreeRiderFlag && <span className="mono tiny" style={{ color: 'var(--red)', fontWeight: 700 }}>▲ FLAG</span>}
+                                        </div>
+                                        <div className="mono tiny muted">{pm.student_index_no}</div>
+                                        {pm.comments.length > 0 && (
+                                          <div className="tiny muted" style={{ marginTop: 2, fontStyle: 'italic' }}>
+                                            “{pm.comments.join('” · “')}”
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '6px', textAlign: 'right' }} className="mono">{pm.researchAvg ?? '—'}</td>
+                                      <td style={{ padding: '6px', textAlign: 'right' }} className="mono">{pm.writingAvg ?? '—'}</td>
+                                      <td style={{ padding: '6px', textAlign: 'right' }} className="mono">{pm.reliabilityAvg ?? '—'}</td>
+                                      <td style={{ padding: '6px', textAlign: 'right' }} className="mono">{pm.teamworkAvg ?? '—'}</td>
+                                      <td style={{ padding: '6px', textAlign: 'right', fontWeight: 700, color: pm.isFreeRiderFlag ? 'var(--red)' : 'var(--teal-700)' }} className="mono">
+                                        {pm.overallAvg !== null ? `${pm.overallAvg}/5` : '—'}
+                                      </td>
+                                      <td style={{ padding: '6px', textAlign: 'right' }} className="mono">{pm.factor}x</td>
+                                      <td style={{ padding: '6px', textAlign: 'right', fontWeight: 700, color: pm.suggestedAdj < 0 ? 'var(--red)' : pm.suggestedAdj > 0 ? 'var(--teal-700)' : 'var(--muted)' }} className="mono">
+                                        {pm.suggestedAdj > 0 ? `+${pm.suggestedAdj}` : pm.suggestedAdj}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Per-Student Individual Viva & Final Score Breakdown */}
                       <div className="card-soft stack-sm" style={{ padding: 14 }}>
                         <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -1739,6 +1899,7 @@ export default function ThesisHub() {
           projects={projects}
           membersByProj={membersByProj}
           memberScoresByProj={memberScoresByProj}
+          peerReviewsByProj={peerReviewsByProj}
           milestonesByProj={milestonesByProj}
           subsByProj={subsByProj}
           meetingsByProj={meetingsByProj}
@@ -1748,13 +1909,52 @@ export default function ThesisHub() {
         />
       )}
 
+      {/* Viva / Defence Panel Scheduler Modal */}
+      {defenceOpen && (
+        <ThesisDefenceModal
+          projects={projects}
+          membersByProj={membersByProj}
+          schedulesByProj={schedulesByProj}
+          supervisorName={profile?.full_name || 'Supervisor'}
+          onSaved={loadAll}
+          onClose={() => setDefenceOpen(false)}
+        />
+      )}
+
+      {/* Thesis Draft Diff Viewer (v1 -> v2) */}
+      {diffTarget && activeProject && (
+        <ThesisDiffModal
+          projectLabel={activeDisplayLabel}
+          milestoneTitle={diffTarget.milestone.title}
+          submissions={diffTarget.subs}
+          onClose={() => setDiffTarget(null)}
+        />
+      )}
+
+      {/* Cross-Cohort & Past-Thesis Similarity Scanner */}
+      {similarityTarget && activeProject && (
+        <ThesisSimilarityModal
+          targetProject={activeProject}
+          targetSub={similarityTarget.sub}
+          targetMilestoneTitle={similarityTarget.milestone.title}
+          allProjects={projects}
+          allSubsByProj={subsByProj}
+          milestonesByProj={milestonesByProj}
+          membersByProj={membersByProj}
+          onClose={() => setSimilarityTarget(null)}
+        />
+      )}
+
       {/* SQL Modal */}
       {sqlModalOpen && (
-        <Modal title="Thesis Portal Database SQL" wide onClose={() => setSqlModalOpen(false)}>
+        <Modal title="Thesis & World-Class Suite Database SQL" wide onClose={() => setSqlModalOpen(false)}>
           <div className="stack-sm">
             <div className="row-wrap" style={{ gap: 8 }}>
+              <button type="button" className={`btn btn-sm ${sqlTab === 'worldclass' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('worldclass')}>
+                World-Class Suite SQL (New)
+              </button>
               <button type="button" className={`btn btn-sm ${sqlTab === 'group' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('group')}>
-                Group Thesis & Score Sheet SQL (New)
+                Group Thesis & Score Sheet SQL
               </button>
               <button type="button" className={`btn btn-sm ${sqlTab === 'base' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('base')}>
                 Base Thesis Portal SQL
@@ -1763,7 +1963,8 @@ export default function ThesisHub() {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => {
-                  navigator.clipboard?.writeText(sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL);
+                  const sql = sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL;
+                  navigator.clipboard?.writeText(sql);
                   toast('Copied SQL to clipboard!');
                 }}
               >
@@ -1773,8 +1974,8 @@ export default function ThesisHub() {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => downloadText(
-                  sqlTab === 'group' ? 'thesis-groups-scoresheet.sql' : 'thesis-portal.sql',
-                  sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL,
+                  sqlTab === 'worldclass' ? 'worldclass-suite.sql' : sqlTab === 'group' ? 'thesis-groups-scoresheet.sql' : 'thesis-portal.sql',
+                  sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL,
                   'application/sql',
                 )}
               >
@@ -1782,7 +1983,7 @@ export default function ThesisHub() {
               </button>
             </div>
             <pre className="mono tiny" style={{ maxHeight: 360, overflow: 'auto', padding: 12, background: 'var(--surface-2)', borderRadius: 8 }}>
-              {sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL}
+              {sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL}
             </pre>
           </div>
         </Modal>
