@@ -7,6 +7,7 @@ import { DashboardSkeleton, Empty, ErrorNote, useLoad } from '../../components/u
 import { fmtNumber, pct } from '../../lib/format.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { parseCourseMeta } from '../../lib/courseMeta.js';
+import SkillsTranscriptModal from '../../components/SkillsTranscriptModal.jsx';
 
 export const GRADE_THRESHOLDS = {
   'A': 80,
@@ -44,6 +45,7 @@ export function getRemarks(pct) {
 
 export default function Grades() {
   const { profile } = useAuth();
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const { data, error, loading, reload } = useLoad(async () => {
     const courses = await run(supabase.from('courses').select('id, code, title, color, description, ca_total, ca_released').order('code'));
     return Promise.all(
@@ -92,7 +94,11 @@ export default function Grades() {
 
   return (
     <>
-      <Topbar title="My grades" sub="Scores appear once your lecturer releases them" />
+      <Topbar title="My grades" sub="Scores appear once your lecturer releases them">
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setTranscriptOpen(true)}>
+          <Icon name="award" size={15} /> Practical Skills Transcript
+        </button>
+      </Topbar>
       <div className="page stack-lg">
         {loading && <DashboardSkeleton />}
         <ErrorNote error={error} onRetry={reload} />
@@ -208,6 +214,13 @@ export default function Grades() {
           );
         })}
       </div>
+      {transcriptOpen && (
+        <SkillsTranscriptModal
+          profile={profile}
+          coursesData={data || []}
+          onClose={() => setTranscriptOpen(false)}
+        />
+      )}
     </>
   );
 }

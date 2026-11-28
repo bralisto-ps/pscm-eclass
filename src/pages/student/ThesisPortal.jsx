@@ -5,6 +5,8 @@ import Icon from '../../components/Icon.jsx';
 import { Bar, Empty, Loading, Tabs, useToast } from '../../components/ui.jsx';
 import PdfAnnotatorModal from '../../components/PdfAnnotatorModal.jsx';
 import DocxAnnotatorModal from '../../components/DocxAnnotatorModal.jsx';
+import ThesisDiffModal from '../../components/ThesisDiffModal.jsx';
+import { PEER_CRITERIA } from '../../lib/thesisWorldClassEngine.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { openStoredFile, uploadFile } from '../../lib/files.js';
 import { fmtBytes, fmtDate, fmtDateTime } from '../../lib/format.js';
@@ -48,8 +50,13 @@ export default function ThesisPortal() {
   const [sendingMsg, setSendingMsg] = useState(false);
   const [ackBusyId, setAckBusyId] = useState(null);
 
-  // Viewer modal (read-only + student replies)
+  // Viewer & Diff modals + Viva schedule + Confidential Peer Check
   const [viewerSub, setViewerSub] = useState(null); // { sub, milestone, kind }
+  const [diffTarget, setDiffTarget] = useState(null); // { milestone, subs }
+  const [defenceSchedule, setDefenceSchedule] = useState(null);
+  const [myPeerReviews, setMyPeerReviews] = useState([]);
+  const [peerDrafts, setPeerDrafts] = useState({});
+  const [savingPeer, setSavingPeer] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -91,22 +98,40 @@ export default function ThesisPortal() {
         : (selectedId && list.some((p) => p.id === selectedId) ? selectedId : list[0].id);
       setSelectedId(targetId);
 
-      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes] = await Promise.all([
+      const [mRes, sRes, mtRes, msgRes, memRes, scoreRes, defRes, peerRes] = await Promise.all([
         supabase.from('thesis_milestones').select('*').eq('project_id', targetId).order('sort_order', { ascending: true }),
         supabase.from('thesis_submissions').select('*').eq('project_id', targetId).order('version_no', { ascending: false }),
         supabase.from('thesis_meetings').select('*').eq('project_id', targetId).order('meeting_date', { ascending: false }),
         supabase.from('thesis_messages').select('*').eq('project_id', targetId).order('created_at', { ascending: true }),
         supabase.from('thesis_members').select('*').eq('project_id', targetId).order('is_leader', { ascending: false }).then((r) => (r.error ? { data: [] } : r)),
         supabase.from('thesis_member_scores').select('*').eq('project_id', targetId).then((r) => (r.error ? { data: [] } : r)),
+        supabase.from('thesis_defence_schedules').select('*').eq('project_id', targetId).maybeSingle().then((r) => (r.error ? { data: null } : r)),
+        supabase.from('thesis_peer_reviews').select('*').eq('project_id', targetId).then((r) => (r.error ? { data: [] } : r)),
       ]);
 
       setMilestones(mRes.data || []);
       setSubmissions(sRes.data || []);
       setMeetings(mtRes.data || []);
       setMessages(msgRes.data || []);
-      setMembers(memRes.data || []);
+      const memList = memRes.data || [];
+      setMembers(memList);
       // RLS ensures thesis_member_scores only returns this student's own private score row
       setMyScoreRow((scoreRes.data || [])[0] || null);
+      setDefenceSchedule(defRes.data || null);
+      const myRevs = peerRes.data || [];
+      setMyPeerReviews(myRevs);
+      const draftInit = {};
+      for (const rev of myRevs) {
+        const k = String(rev.ratee_index_no || '').toUpperCase();
+        draftInit[k] = {
+          research_score: Number(rev.research_score || 4),
+          writing_score: Number(rev.writing_score || 4),
+          reliability_score: Number(rev.reliability_score || 4),
+          teamwork_score: Number(rev.teamwork_score || 4),
+          comment: rev.comment || '',
+        };
+      }
+      setPeerDrafts(draftInit);
     } catch (err) {
       toast(err.message || 'Could not load your thesis workspace.', 'error');
     } finally {
@@ -139,6 +164,46 @@ export default function ThesisPortal() {
     () => (activeProject ? computeStudentThesisScore(activeProject, myScoreRow) : null),
     [activeProject, myScoreRow],
   );
+
+  const teammates = useMemo(() => {
+    const myIdx = String(profile?.index_no || '').toUpperCase();
+    return (members || []).filter((m) => {
+      const idx = String(m.student_index_no || '').toUpperCase();
+      if (m.student_id && session?.user?.id && m.student_id === session.user.id) return false;
+      if (myIdx && idx === myIdx) return false;
+      return true;
+    });
+  }, [members, profile?.index_no, session?.user?.id]);
+
+  async function handleSubmitPeerReviews(e) {
+    e.preventDefault();
+    if (!activeProject || !teammates.length) return;
+    setSavingPeer(true);
+    try {
+      const payload = teammates.map((tm) => {
+        const k = String(tm.student_index_no || '').toUpperCase();
+        const d = peerDrafts[k] || { research_score: 4, writing_score: 4, reliability_score: 4, teamwork_score: 4, comment: '' };
+        return {
+          ratee_index_no: tm.student_index_no,
+          research_score: Number(d.research_score || 4),
+          writing_score: Number(d.writing_score || 4),
+          reliability_score: Number(d.reliability_score || 4),
+          teamwork_score: Number(d.teamwork_score || 4),
+          comment: String(d.comment || '').trim(),
+        };
+      });
+      await rpc('submit_thesis_peer_review', {
+        p_project_id: activeProject.id,
+        p_ratings: payload,
+      });
+      toast('Confidential peer evaluation saved — only your supervisor can view it.');
+      await loadWorkspace();
+    } catch (err) {
+      toast(err.message || 'Could not save peer evaluation (ensure World-Class Suite SQL has been run).', 'error');
+    } finally {
+      setSavingPeer(false);
+    }
+  }
 
   async function handleUploadDraft(milestone, file) {
     if (!activeProject || !session?.user?.id) return;
@@ -259,36 +324,76 @@ export default function ThesisPortal() {
       </Topbar>
 
       <div className="page stack">
-        {/* Thesis Overview Card */}
-        <div className="card stack-sm" style={{ padding: 20 }}>
-          <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <div className="stack-sm" style={{ gap: 4 }}>
-              <div className="row-wrap" style={{ gap: 8 }}>
-                <span className="badge badge-blue">{activeProject.degree_level}</span>
+        {/* Editorial Thesis Executive Overview */}
+        <div className="card stack" style={{ padding: 22 }}>
+          <div className="thesis-exec-header" style={{ paddingBottom: 14 }}>
+            <div className="stack-xs" style={{ flex: 1, minWidth: 240 }}>
+              <div className="thesis-meta-row">
+                <strong className="mono" style={{ color: 'var(--teal-700)' }}>{activeProject.degree_level}</strong>
                 {isGroupProject && (
-                  <span className="badge badge-teal">
-                    Group: {activeProject.group_name || 'Research Team'} ({members.length} members)
-                  </span>
+                  <span>· Group: <strong>{activeProject.group_name || 'Research Team'}</strong> ({members.length} members)</span>
                 )}
-                <span className={`badge ${PROJECT_STATUS_META[activeProject.status]?.cls || 'badge-blue'}`}>
-                  {PROJECT_STATUS_META[activeProject.status]?.label || activeProject.status}
-                </span>
-                <span className={`badge ${ETHICS_STATUS_META[activeProject.ethics_status]?.cls || 'badge-muted'}`}>
-                  {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}
-                </span>
-                {activeProject.academic_year && <span className="mono tiny muted">{activeProject.academic_year}</span>}
+                <span>· {PROJECT_STATUS_META[activeProject.status]?.label || activeProject.status}</span>
+                <span>· {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</span>
+                {activeProject.academic_year && <span className="mono">· {activeProject.academic_year}</span>}
               </div>
-              <h2 style={{ margin: '4px 0 0' }}>{activeProject.title}</h2>
+              <h2 style={{ margin: '2px 0 0', fontSize: 20, lineHeight: 1.3, letterSpacing: '-0.02em' }}>{activeProject.title}</h2>
               {activeProject.target_defence_date && (
                 <div className="tiny muted">Target Defence Date: <strong>{fmtDate(activeProject.target_defence_date)}</strong></div>
               )}
             </div>
-            <div className="card-soft" style={{ padding: '10px 16px', minWidth: 180 }}>
-              <div className="tiny muted">Overall Completion</div>
-              <strong className="mono" style={{ fontSize: 22, color: 'var(--teal)' }}>{health?.progressPct || 0}%</strong>
-              <div className="tiny muted">{health?.approvedCount || 0} of {health?.totalMilestones || 0} stages approved</div>
+            <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+              <svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">
+                <circle cx="30" cy="30" r="24" fill="none" stroke="var(--line)" strokeWidth="5" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r="24"
+                  fill="none"
+                  stroke="var(--teal-700)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 24}
+                  strokeDashoffset={(2 * Math.PI * 24) * (1 - (health?.progressPct || 0) / 100)}
+                  transform="rotate(-90 30 30)"
+                />
+                <text x="30" y="34" textAnchor="middle" fontSize="13" fontWeight="700" fontFamily="var(--mono)" fill="var(--text)">
+                  {health?.progressPct || 0}%
+                </text>
+              </svg>
+              <div>
+                <div className="tiny muted">Chapter Progress</div>
+                <strong className="small mono">{health?.approvedCount || 0} / {health?.totalMilestones || 0} approved</strong>
+              </div>
             </div>
           </div>
+
+          {defenceSchedule && (
+            <div className="card-soft between" style={{ padding: '12px 14px', flexWrap: 'wrap', gap: 10 }}>
+              <div className="stack-xs" style={{ gap: 2 }}>
+                <span className="tiny mono" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
+                  SCHEDULED VIVA / ORAL DEFENCE
+                </span>
+                <div className="small">
+                  <strong>{fmtDate(defenceSchedule.defence_date)}</strong> ·{' '}
+                  <span className="mono">{String(defenceSchedule.start_time || '').slice(0, 5)} – {String(defenceSchedule.end_time || '').slice(0, 5)}</span>
+                  {defenceSchedule.venue ? ` · ${defenceSchedule.venue}` : ''}
+                </div>
+                {(defenceSchedule.panel_chair || defenceSchedule.external_examiner) && (
+                  <div className="tiny muted">
+                    {defenceSchedule.panel_chair ? `Chair: ${defenceSchedule.panel_chair}` : ''}
+                    {defenceSchedule.panel_chair && defenceSchedule.external_examiner ? ' · ' : ''}
+                    {defenceSchedule.external_examiner ? `External Examiner: ${defenceSchedule.external_examiner}` : ''}
+                  </div>
+                )}
+              </div>
+              {defenceSchedule.meeting_link && (
+                <a href={defenceSchedule.meeting_link} target="_blank" rel="noreferrer" className="btn btn-sm btn-primary">
+                  Join Defence Link
+                </a>
+              )}
+            </div>
+          )}
 
           {isGroupProject && members.length > 0 && (
             <div className="card-soft stack-sm" style={{ padding: '10px 12px', gap: 6 }}>
@@ -323,25 +428,40 @@ export default function ThesisPortal() {
             { id: 'chapters', label: `Chapters & Drafts (${milestones.length})` },
             { id: 'messages', label: `Supervisor Messages (${messages.length})` },
             { id: 'meetings', label: `Meeting Log (${meetings.length})` },
+            ...(isGroupProject ? [{ id: 'peer', label: `Peer Check${myPeerReviews.length > 0 ? ' ✓' : ''}` }] : []),
           ]}
         />
 
         {/* TAB 1: CHAPTERS & SUBMISSIONS */}
         {tab === 'chapters' && (
-          <div className="stack">
+          <div className="thesis-timeline">
             {milestones.map((m, idx) => {
               const mSubs = submissions.filter((s) => s.milestone_id === m.id);
               const st = MILESTONE_STATUS_META[m.status] || MILESTONE_STATUS_META.not_started;
               const isUploading = uploadingMilestoneId === m.id;
+              const isDone = m.status === 'approved';
+              const isActive = m.status === 'submitted' || m.status === 'under_review' || m.status === 'revisions_requested';
               return (
-                <div key={m.id} className="card stack-sm" style={{ padding: 16, borderLeft: `4px solid ${st.color}` }}>
+                <div key={m.id} className="thesis-stage-card stack-sm">
+                  <span className={`thesis-stage-node ${isDone ? 'is-done' : isActive ? 'is-active' : ''}`} aria-hidden="true" />
                   <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <div className="row-wrap" style={{ gap: 8 }}>
+                    <div className="thesis-meta-row">
                       <span className="mono tiny muted">Stage {idx + 1}</span>
-                      <strong className="small">{m.title}</strong>
-                      <span className={`badge ${st.cls}`}>{st.label}</span>
+                      <strong className="small" style={{ color: 'var(--text)' }}>{m.title}</strong>
+                      <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>· {st.label}</span>
                     </div>
-                    {m.due_date && <span className="tiny muted">Target Date: <strong>{fmtDate(m.due_date)}</strong></span>}
+                    <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+                      {mSubs.length >= 2 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => setDiffTarget({ milestone: m, subs: mSubs })}
+                        >
+                          <Icon name="layers" size={13} /> Compare Versions
+                        </button>
+                      )}
+                      {m.due_date && <span className="tiny muted">Target: <strong>{fmtDate(m.due_date)}</strong></span>}
+                    </div>
                   </div>
 
                   {/* Upload new draft version */}
@@ -428,7 +548,7 @@ export default function ThesisPortal() {
                             )}
 
                             {sub.supervisor_feedback && (
-                              <div className="small" style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--surface-2)', borderLeft: '3px solid var(--teal)' }}>
+                              <div className="small" style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
                                 <div className="tiny muted" style={{ marginBottom: 4 }}>
                                   <strong>Supervisor Feedback</strong> {sub.reviewed_at ? `· ${fmtDateTime(sub.reviewed_at)}` : ''}
                                 </div>
@@ -543,6 +663,82 @@ export default function ThesisPortal() {
           </div>
         )}
 
+        {/* TAB 4: CONFIDENTIAL PEER CONTRIBUTION CHECK (GROUPS) */}
+        {tab === 'peer' && isGroupProject && (
+          <form onSubmit={handleSubmitPeerReviews} className="card stack" style={{ padding: 20 }}>
+            <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Confidential Teammate Contribution Evaluation</h3>
+                <div className="tiny muted" style={{ marginTop: 4 }}>
+                  Rate each teammate honestly (1 = Minimal/None, 5 = Outstanding). Your ratings and notes are strictly confidential — teammates never see your submission; only your thesis supervisor can view aggregated factors.
+                </div>
+              </div>
+              {myPeerReviews.length > 0 && (
+                <span className="tiny mono" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
+                  Submitted · You may update before final defence
+                </span>
+              )}
+            </div>
+
+            {teammates.length === 0 ? (
+              <div className="small muted">No other group members found to evaluate yet.</div>
+            ) : (
+              <div className="stack">
+                {teammates.map((tm) => {
+                  const k = String(tm.student_index_no || '').toUpperCase();
+                  const cur = peerDrafts[k] || { research_score: 4, writing_score: 4, reliability_score: 4, teamwork_score: 4, comment: '' };
+                  const setField = (f, v) => setPeerDrafts((prev) => ({ ...prev, [k]: { ...cur, [f]: v } }));
+                  return (
+                    <div key={k} className="card-soft stack-sm" style={{ padding: 14 }}>
+                      <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                        <div>
+                          <strong className="small">{tm.student_name}</strong>{' '}
+                          <span className="mono tiny muted">({tm.student_index_no}){tm.is_leader ? ' · Group Lead' : ''}</span>
+                        </div>
+                        <span className="mono tiny" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
+                          Avg: {((Number(cur.research_score) + Number(cur.writing_score) + Number(cur.reliability_score) + Number(cur.teamwork_score)) / 4).toFixed(2)} / 5
+                        </span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+                        {PEER_CRITERIA.map((c) => (
+                          <label key={c.id} className="stack-xs" style={{ gap: 4 }}>
+                            <span className="tiny"><strong>{c.label}</strong></span>
+                            <span className="tiny muted">{c.hint}</span>
+                            <select
+                              className="select"
+                              style={{ minHeight: 34, fontSize: 13 }}
+                              value={cur[c.id]}
+                              onChange={(e) => setField(c.id, Number(e.target.value))}
+                            >
+                              <option value={5}>5 — Outstanding</option>
+                              <option value={4}>4 — Strong &amp; Reliable</option>
+                              <option value={3}>3 — Satisfactory</option>
+                              <option value={2}>2 — Below Expectations</option>
+                              <option value={1}>1 — Minimal / Absent</option>
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                      <input
+                        className="input"
+                        style={{ minHeight: 36, fontSize: 13 }}
+                        placeholder="Optional private remark to supervisor about this teammate’s contribution…"
+                        value={cur.comment}
+                        onChange={(e) => setField('comment', e.target.value)}
+                      />
+                    </div>
+                  );
+                })}
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button type="submit" className="btn btn-primary" disabled={savingPeer}>
+                    <Icon name="check" size={15} /> {savingPeer ? 'Saving…' : 'Submit Confidential Peer Evaluation'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+        )}
+
         {/* TAB 3: MEETING LOG */}
         {tab === 'meetings' && (
           <div className="stack-sm">
@@ -623,6 +819,16 @@ export default function ThesisPortal() {
             return updated;
           }}
           onClose={() => setViewerSub(null)}
+        />
+      )}
+
+      {/* Thesis Draft Diff Viewer (v1 -> v2) */}
+      {diffTarget && (
+        <ThesisDiffModal
+          projectLabel={activeProject?.title || 'My Thesis'}
+          milestoneTitle={diffTarget.milestone.title}
+          submissions={diffTarget.subs}
+          onClose={() => setDiffTarget(null)}
         />
       )}
 
