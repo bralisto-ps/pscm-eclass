@@ -12,12 +12,15 @@ import {
   buildThesisScoreSheetRows,
   buildThesisScoreSheetWorkbook,
   computeStudentThesisScore,
+  getProjectMembersList,
 } from '../lib/thesisEngine.js';
+import { computePeerContributionSummary } from '../lib/thesisWorldClassEngine.js';
 
 export default function ThesisScoreSheetModal({
   projects = [],
   membersByProj = {},
   memberScoresByProj = {},
+  peerReviewsByProj = {},
   milestonesByProj = {},
   subsByProj = {},
   meetingsByProj = {},
@@ -99,6 +102,43 @@ export default function ThesisScoreSheetModal({
   }, [rows]);
 
   const dirtyCount = Object.keys(edits).length;
+
+  const peerSummaryByProj = useMemo(() => {
+    const out = {};
+    for (const p of projects) {
+      const revs = peerReviewsByProj[p.id] || [];
+      if (revs.length > 0) {
+        out[p.id] = computePeerContributionSummary(getProjectMembersList(p, membersByProj), revs);
+      }
+    }
+    return out;
+  }, [projects, membersByProj, peerReviewsByProj]);
+
+  const totalPeerFlagged = useMemo(
+    () => Object.values(peerSummaryByProj).reduce((s, x) => s + (x.freeRiderCount || 0), 0),
+    [peerSummaryByProj],
+  );
+
+  function applyAllPeerAdjustments() {
+    let applied = 0;
+    setEdits((prev) => {
+      const next = { ...prev };
+      for (const r of rows) {
+        const ps = peerSummaryByProj[r.projectId]?.byIndex?.[r.studentIndexNo.toUpperCase()];
+        if (!ps || ps.overallAvg === null) continue;
+        const key = `${r.projectId}::${r.studentIndexNo.toUpperCase()}`;
+        const cur = next[key] || getSavedScoreRow(r.projectId, r.studentIndexNo);
+        next[key] = { ...cur, contribution_adj: ps.suggestedAdj };
+        applied += 1;
+      }
+      return next;
+    });
+    if (applied > 0) {
+      toast(`Applied peer contribution adjustments to ${applied} student${applied === 1 ? '' : 's'}. Review and click Save to persist.`);
+    } else {
+      toast('No submitted confidential peer ratings found for the filtered students yet.', 'error');
+    }
+  }
 
   function getSavedScoreRow(projectId, indexNo) {
     const key = `${projectId}::${indexNo.toUpperCase()}`;
@@ -287,6 +327,16 @@ export default function ThesisScoreSheetModal({
             <option value="group">Groups Only</option>
             <option value="solo">Individual Only</option>
           </select>
+          {Object.keys(peerSummaryByProj).length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={applyAllPeerAdjustments}
+              title="Populate Contribution Adj. from confidential teammate peer reviews"
+            >
+              <Icon name="users" size={13} /> Apply Peer Adj.{totalPeerFlagged > 0 ? ` (${totalPeerFlagged} flagged)` : ''}
+            </button>
+          )}
         </div>
 
         <div className="notice notice-info tiny">
@@ -304,6 +354,7 @@ export default function ThesisScoreSheetModal({
                 <th style={{ padding: '8px 8px', textAlign: 'left' }}>Group / Mode</th>
                 <th style={{ padding: '8px 6px', textAlign: 'right' }}>Written /{WRITTEN_RUBRIC_MAX}</th>
                 <th style={{ padding: '8px 6px', textAlign: 'right' }}>Viva /{VIVA_RUBRIC_MAX}</th>
+                <th style={{ padding: '8px 6px', textAlign: 'center' }}>Peer</th>
                 <th style={{ padding: '8px 6px', textAlign: 'right' }}>Adj.</th>
                 <th style={{ padding: '8px 8px', textAlign: 'right' }}>Final /100</th>
                 <th style={{ padding: '8px 8px', textAlign: 'center' }}>Grade</th>
@@ -313,7 +364,7 @@ export default function ThesisScoreSheetModal({
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ padding: 20, textAlign: 'center' }} className="muted">
+                  <td colSpan={11} style={{ padding: 20, textAlign: 'center' }} className="muted">
                     No students match the selected filters.
                   </td>
                 </tr>
@@ -324,6 +375,7 @@ export default function ThesisScoreSheetModal({
                   const proj = projectById.get(r.projectId);
                   const live = computeStudentThesisScore(proj, saved);
                   const isDirty = Boolean(edits[key]);
+                  const peerInfo = peerSummaryByProj[r.projectId]?.byIndex?.[r.studentIndexNo.toUpperCase()] || null;
                   return (
                     <tr
                       key={key}
@@ -372,6 +424,27 @@ export default function ThesisScoreSheetModal({
                           title="Individual oral defence / viva score (0–10)"
                           onChange={(e) => patchRow(r.projectId, r.studentIndexNo, 'viva_score', e.target.value)}
                         />
+                      </td>
+                      <td style={{ padding: '6px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        {peerInfo && peerInfo.overallAvg !== null ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost mono"
+                            style={{
+                              padding: '2px 6px',
+                              minHeight: 26,
+                              fontSize: 11,
+                              color: peerInfo.isFreeRiderFlag ? 'var(--red)' : 'var(--teal-700)',
+                              fontWeight: 700,
+                            }}
+                            title={`Peer avg ${peerInfo.overallAvg}/5 · Factor ${peerInfo.factor}x · Suggested Adj: ${peerInfo.suggestedAdj >= 0 ? '+' : ''}${peerInfo.suggestedAdj}. Click to apply.`}
+                            onClick={() => patchRow(r.projectId, r.studentIndexNo, 'contribution_adj', peerInfo.suggestedAdj)}
+                          >
+                            {peerInfo.isFreeRiderFlag ? '▲ ' : ''}{peerInfo.overallAvg}/5
+                          </button>
+                        ) : (
+                          <span className="tiny muted">—</span>
+                        )}
                       </td>
                       <td style={{ padding: '6px 6px', textAlign: 'right' }}>
                         <input
