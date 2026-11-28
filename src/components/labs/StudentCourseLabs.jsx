@@ -8,6 +8,7 @@ import { getLabDef } from '../../lib/labsCatalog.js';
 import { LAB_TRACK_META } from '../../lib/labScoringBridge.js';
 import { buildStudentLabPortfolioText } from '../../lib/labMilestone8Engine.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
+import LabVisualHeader from './LabVisualHeader.jsx';
 import { fmtFull, fmtNumber, relative } from '../../lib/format.js';
 
 const LabRunnerModal = lazy(() => import('./LabRunnerModal.jsx'));
@@ -183,10 +184,12 @@ export default function StudentCourseLabs({ course, assignments = [], previewOnl
               className="lab-gallery-card"
               style={{ '--lab-accent': track.accent }}
             >
+              <LabVisualHeader lab={def} compact />
               <div className="stack-xs">
                 <div className="between" style={{ gap: 8, alignItems: 'center' }}>
-                  <span className="tiny mono" style={{ fontWeight: 700, color: track.accent }}>
-                    {def.code}
+                  <span className="lab-meta-line">
+                    <strong className="mono" style={{ color: track.accent }}>{def.code}</strong>
+                    <span>· {def.duration || 'Interactive Lab'}</span>
                   </span>
                   {linked ? (
                     <span
@@ -197,17 +200,17 @@ export default function StudentCourseLabs({ course, assignments = [], previewOnl
                       }}
                     >
                       {markedReleased
-                        ? `● ${fmtNumber(sub.marks)} / ${fmtNumber(linked.max_marks)}`
+                        ? `${fmtNumber(sub.marks)} / ${fmtNumber(linked.max_marks)}`
                         : sub
-                          ? '● SUBMITTED'
-                          : '▲ NOT SUBMITTED'}
+                          ? 'Submitted'
+                          : 'Pending'}
                     </span>
                   ) : (
-                    <span className="tiny mono muted">PRACTICE</span>
+                    <span className="tiny mono muted">Practice</span>
                   )}
                 </div>
 
-                <h2 style={{ margin: '2px 0 0', fontSize: 17, lineHeight: 1.3 }}>
+                <h2 style={{ margin: '2px 0 0', fontSize: 17, lineHeight: 1.3, letterSpacing: '-0.015em' }}>
                   {cfg.title || def.title}
                 </h2>
 

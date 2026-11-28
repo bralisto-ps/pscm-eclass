@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../Icon.jsx';
+import LabVisualHeader from './LabVisualHeader.jsx';
 import { Loading, useToast } from '../ui.jsx';
 import { getLabDef, getLabPreset, submitLabReportToAssignment } from '../../lib/labsCatalog.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
@@ -1235,8 +1236,11 @@ export default function LabRunnerModal({
           </div>
         )}
 
-        {/* Scrollable Lab Workbench */}
-        <div ref={workbenchRef} style={{ flex: 1, overflowY: 'auto', padding: '18px 20px', background: 'var(--ground)' }}>
+        {/* Scrollable Studio Lab Workbench — upgrades all 18 labs out of spreadsheet chrome */}
+        <div ref={workbenchRef} className="lab-studio-workspace" style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 26px', background: 'var(--ground)' }}>
+          <div style={{ marginBottom: 14 }}>
+            <LabVisualHeader lab={def} compact />
+          </div>
           <Suspense fallback={<Loading label={`Loading ${def.shortTitle} laboratory…`} />}>
             {def.id === 'tqm_spc' && <SpcLab key={`spc_${syncVersion}`} {...labProps} />}
             {def.id === 'tqm_tools' && <QualityToolsLab key={`qtools_${syncVersion}`} {...labProps} />}
