@@ -2142,3 +2142,350 @@ html.dark .notif-item.unread {
   .lab-gallery-grid { grid-template-columns: 1fr; }
   .lab-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 14px; }
 }
+
+/* ============================================================================
+   WORLD-CLASS SIMULATION STUDIO & THESIS WORKSTATION POLISH
+   Elevates all 18 interactive labs out of flat spreadsheet grids & modernizes
+   the Thesis Supervision Portal with editorial spacing & visual hierarchy.
+   ============================================================================ */
+
+/* --- Labs Studio Gallery & Visual Blueprints --- */
+.lab-visual-banner {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--surface-2) 0%, var(--lab-track-soft, var(--teal-50)) 100%);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.lab-visual-banner.is-compact {
+  border-radius: 8px;
+}
+
+.lab-studio-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.lab-studio-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.lab-seg-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.lab-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.lab-seg-btn:hover {
+  color: var(--text);
+}
+.lab-seg-btn.is-active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Upgraded Lab Gallery Card: Architectural visual header + clean unboxed metadata */
+.lab-gallery-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+.lab-gallery-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--lab-accent, var(--teal));
+}
+.lab-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* --- Global Simulation Cockpit Chrome (De-Spreadsheets ALL 18 Labs inside LabRunnerModal) --- */
+.lab-studio-workspace {
+  background: var(--ground);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.lab-studio-workspace .card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 18px 20px;
+}
+.lab-studio-workspace .card-soft {
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+/* Non-spreadsheet breathable tables inside every simulation lab */
+.lab-studio-workspace table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lab-studio-workspace table thead th {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: var(--surface-2);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.lab-studio-workspace table thead th:first-child { border-top-left-radius: 8px; }
+.lab-studio-workspace table thead th:last-child { border-top-right-radius: 8px; }
+.lab-studio-workspace table tbody td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: middle;
+}
+.lab-studio-workspace table tbody tr:last-child td {
+  border-bottom: none;
+}
+.lab-studio-workspace table tbody tr:hover td {
+  background: var(--surface-hover);
+}
+/* Tactile Engineering Range Sliders inside Labs */
+.lab-studio-workspace input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  outline: none;
+  cursor: pointer;
+}
+.lab-studio-workspace input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--teal);
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  transition: transform 0.14s var(--ease);
+}
+.lab-studio-workspace input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+.lab-studio-workspace .kpi {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 14px 16px;
+}
+
+/* --- Editorial Thesis Supervision Workstation --- */
+.thesis-studio-shell {
+  display: grid;
+  grid-template-columns: minmax(275px, 330px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .thesis-studio-shell {
+    grid-template-columns: 1fr;
+  }
+}
+
+.thesis-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.thesis-kpi-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease), transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+.thesis-kpi-tile:hover {
+  border-color: var(--teal);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.thesis-kpi-tile.is-active {
+  border-color: var(--teal);
+  background: var(--teal-50);
+}
+.thesis-kpi-val {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+.thesis-list-item {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.thesis-list-item:hover {
+  background: var(--surface-hover);
+  border-color: var(--field);
+}
+.thesis-list-item.is-selected {
+  border-color: var(--teal);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px rgba(11, 122, 111, 0.14);
+}
+
+.thesis-exec-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.thesis-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Architectural Milestone Timeline Rail (Zero thick border-l-4 stripes!) */
+.thesis-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-left: 34px;
+}
+.thesis-timeline::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 16px;
+  bottom: 16px;
+  width: 1.5px;
+  background: var(--line);
+}
+.thesis-stage-item {
+  position: relative;
+}
+.thesis-stage-node {
+  position: absolute;
+  left: -34px;
+  top: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  color: var(--muted);
+  z-index: 1;
+}
+.thesis-stage-node.is-approved {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+.thesis-stage-node.is-review {
+  background: var(--amber-50);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.thesis-stage-node.is-revisions {
+  background: var(--red-50);
+  border-color: var(--red);
+  color: var(--red-ink);
+}
+.thesis-stage-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Diff Highlight Tokens (Safe React JSX spans) */
+.diff-add {
+  background: rgba(16, 185, 129, 0.18);
+  color: var(--green-ink);
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+.diff-del {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--red-ink);
+  text-decoration: line-through;
+  padding: 1px 3px;
+  border-radius: 3px;
+}
