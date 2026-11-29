@@ -47,8 +47,6 @@ export default function StudentCourseLabs({ course, assignments = [], quizzes = 
     let gradedMarked = 0;
     openLabs.forEach((cfg) => {
       const linked = cfg.linkedAssignmentId ? assignById.get(cfg.linkedAssignmentId) : null;
-          const gateCfg = masteryGates[cfg.labId];
-          const gateEval = !previewOnly && gateCfg?.enabled ? evaluateMasteryGate({ ...gateCfg, targetLabId: cfg.labId }, quizzes, passedChecks) : { unlocked: true };
       if (linked) {
         gradedTotal += 1;
         if (linked.submission) gradedSubmitted += 1;
@@ -182,6 +180,8 @@ export default function StudentCourseLabs({ course, assignments = [], quizzes = 
           const def = getLabDef(cfg.labId);
           const track = LAB_TRACK_META[def.id] || { track: def.domain, accent: 'var(--teal-700)', stage: 'Interactive Lab' };
           const linked = cfg.linkedAssignmentId ? assignById.get(cfg.linkedAssignmentId) : null;
+          const gateCfg = masteryGates[cfg.labId];
+          const gateEval = !previewOnly && gateCfg?.enabled ? evaluateMasteryGate({ ...gateCfg, targetLabId: cfg.labId }, quizzes, passedChecks) : { unlocked: true };
           const sub = linked?.submission || null;
           const markedReleased = Boolean(sub?.marked && (linked?.released || linked?.results_released));
           const linkedMeta = linked ? parseAssignmentMeta(linked) : null;
