@@ -169,7 +169,7 @@ export default function ExternalExaminerModal({ project, submissions = [], onClo
 
   return (
     <Modal
-      open
+      wide
       onClose={onClose}
       title="External Examiner Portal"
       subtitle={`Zero-account magic links · ${project?.title || ''}`}

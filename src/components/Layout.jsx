@@ -93,6 +93,7 @@ export default function Layout() {
           <span style={{ flex: 1, textAlign: 'left' }}>Quick search…</span>
           <span className="sidebar-kbd">⌘K</span>
         </button>
+        <div className="nav-section" style={{ marginTop: 8 }}>Workspace</div>
         <NavLink to="/" end className="nav-link">
           <Icon name="home" /> {isLecturer ? 'Faculty Dashboard' : 'Home'}
         </NavLink>
@@ -124,7 +125,8 @@ export default function Layout() {
           </NavLink>
         ))}
         {!courses.length && <div className="tiny muted" style={{ padding: '4px 12px' }}>No courses yet</div>}
-        <NavLink to="/account" className="nav-link" style={{ marginTop: 14 }}>
+        <div className="nav-section" style={{ marginTop: 14 }}>Portal</div>
+        <NavLink to="/account" className="nav-link">
           <Icon name="settings" /> Account Settings
         </NavLink>
         <button

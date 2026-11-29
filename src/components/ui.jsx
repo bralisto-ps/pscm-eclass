@@ -151,20 +151,21 @@ export function ErrorNote({ error, onRetry }) {
   );
 }
 
-export function Empty({ icon = 'inbox', title, children, action }) {
+export function Empty({ icon = 'inbox', title, body, children, action }) {
+  const detail = children || body;
   return (
     <div className="empty">
       <div className="icon-circle">
         <Icon name={icon} size={22} />
       </div>
       {title && <strong>{title}</strong>}
-      {children && <div className="small">{children}</div>}
+      {detail && <div className="small">{detail}</div>}
       {action}
     </div>
   );
 }
 
-export function Modal({ title, onClose, children, footer, wide }) {
+export function Modal({ title, subtitle, onClose, children, footer, wide }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     document.addEventListener('keydown', onKey);
@@ -179,7 +180,10 @@ export function Modal({ title, onClose, children, footer, wide }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
-          <h2>{title}</h2>
+          <div style={{ minWidth: 0 }}>
+            <h2>{title}</h2>
+            {subtitle && <div className="tiny muted" style={{ marginTop: 3 }}>{subtitle}</div>}
+          </div>
           <button type="button" className="icon-btn plain" aria-label="Close" onClick={onClose}>
             <Icon name="close" />
           </button>
@@ -233,7 +237,7 @@ export function Tabs({ tabs, value, onChange, dark, primaryCount }) {
             onClick={() => onChange(t.id)}
           >
             {t.label}
-            {t.count ? <span className="badge badge-amber" style={{ marginLeft: 8 }}>{t.count}</span> : null}
+            {t.count ? <span className="tab-count">{t.count}</span> : null}
           </button>
         ))}
       </div>
@@ -252,7 +256,7 @@ export function Tabs({ tabs, value, onChange, dark, primaryCount }) {
             onClick={() => { setMoreOpen(false); onChange(t.id); }}
           >
             {t.label}
-            {t.count ? <span className="badge badge-amber" style={{ marginLeft: 8 }}>{t.count}</span> : null}
+            {t.count ? <span className="tab-count">{t.count}</span> : null}
           </button>
         ))}
       </div>

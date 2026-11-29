@@ -180,7 +180,7 @@ export default function ConsultationBookerModal({
 
   return (
     <Modal
-      open
+      wide
       onClose={onClose}
       title={isLecturer ? 'Office Hours & Thesis Consultation Booker' : 'Book a Supervision Consultation'}
       subtitle={

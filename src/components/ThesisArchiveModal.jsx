@@ -73,7 +73,7 @@ export default function ThesisArchiveModal({
 
   return (
     <Modal
-      open
+      wide
       onClose={onClose}
       title="Departmental Thesis & Capstone Research Archive"
       subtitle="Searchable institutional repository of approved PSCM theses and capstone studies"
