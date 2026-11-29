@@ -3,6 +3,7 @@ import { useAuth } from '../../../lib/auth.jsx';
 import { rpc, run, supabase, safeFileName } from '../../../lib/supabase.js';
 import { isViewOnlyPath, openStoredFile, removeFiles, setViewOnlyFlag, uploadFile, STORAGE_LIMIT_LABEL } from '../../../lib/files.js';
 const SecureSlideViewer = lazy(() => import('../../../components/SecureSlideViewer.jsx'));
+const SocialReadingModal = lazy(() => import('../../../components/SocialReadingModal.jsx'));
 import { fmtBytes, fmtDateTime, hostOf, relative } from '../../../lib/format.js';
 import { isItemLocked, toLocalInputValue } from '../../../lib/courseMeta.js';
 import Icon from '../../../components/Icon.jsx';
@@ -49,6 +50,7 @@ export default function MaterialsTab({ course }) {
   const [previewing, setPreviewing] = useState(null);
   const [viewersOf, setViewersOf] = useState(null);
   const [toolkitOpen, setToolkitOpen] = useState(false);
+  const [socialMat, setSocialMat] = useState(null);
   const [liveSyncing, setLiveSyncing] = useState(null);
   const [act, busy] = useAction();
 
@@ -117,6 +119,7 @@ export default function MaterialsTab({ course }) {
           onPreview={(item) => setPreviewing(item)}
           onLiveSync={(item) => setLiveSyncing(item)}
           onViewers={(item) => setViewersOf(item)}
+          onSocial={(item) => setSocialMat(item)}
           onToggleLock={async (item) => {
             const nextPath = setViewOnlyFlag(item.storage_path, !isViewOnlyPath(item.storage_path));
             const ok = await act(
@@ -140,6 +143,7 @@ export default function MaterialsTab({ course }) {
         onPreview={(item) => setPreviewing(item)}
         onLiveSync={(item) => setLiveSyncing(item)}
         onViewers={(item) => setViewersOf(item)}
+          onSocial={(item) => setSocialMat(item)}
         onToggleLock={async (item) => {
           const nextPath = setViewOnlyFlag(item.storage_path, !isViewOnlyPath(item.storage_path));
           const ok = await act(
@@ -173,6 +177,11 @@ export default function MaterialsTab({ course }) {
           onClose={() => setViewersOf(null)}
         />
       )}
+      {socialMat && (
+        <Suspense fallback={<Loading label="Opening social reading & heatmap…" />}>
+          <SocialReadingModal courseId={course.id} material={socialMat} isLecturer onClose={() => setSocialMat(null)} />
+        </Suspense>
+      )}
       {toolkitOpen && (
         <PscmToolkitModal courseCode={course.code} onClose={() => setToolkitOpen(false)} />
       )}
@@ -193,7 +202,7 @@ export default function MaterialsTab({ course }) {
   );
 }
 
-function WeekCard({ title, summary, unlockAt, hasPrereq, items, onAdd, onEdit, onDeleteWeek, onDelete, onPreview, onLiveSync, onViewers, onToggleLock, statMap, statsSupported, act, muted }) {
+function WeekCard({ title, summary, unlockAt, hasPrereq, items, onAdd, onEdit, onDeleteWeek, onDelete, onPreview, onLiveSync, onViewers, onSocial, onToggleLock, statMap, statsSupported, act, muted }) {
   const weekLocked = isItemLocked(unlockAt);
   return (
     <section className="card-flush" style={muted ? { background: 'var(--surface-2)' } : undefined}>
@@ -251,6 +260,16 @@ function WeekCard({ title, summary, unlockAt, hasPrereq, items, onAdd, onEdit, o
               </span>
             </span>
             <div className="list-actions">
+            {onSocial && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => onSocial(m)}
+                title="Social Reading notes, student questions & confusion heatmap"
+              >
+                <Icon name="chat" size={14} /> Notes
+              </button>
+            )}
             {statsSupported && onViewers && (
               <button
                 type="button"
