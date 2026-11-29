@@ -19,6 +19,8 @@ const STATIC_LAB_META = {
   scm_landed_cost: { code: 'SCM-01', title: 'Total Landed Cost & Incoterms Lab', domain: 'sourcing' },
   scm_contract_sla: { code: 'SCM-02', title: 'Contract Lifecycle, SLA & Risk Matrix', domain: 'sourcing' },
   scm_green_procurement: { code: 'SCM-03', title: 'Sustainable & Green Public Procurement', domain: 'sourcing' },
+  scm_boardroom_turnaround: { code: 'SCM-04', title: 'Cross-Functional Company Turnaround Boardroom', domain: 'sourcing' },
+  scm_network_designer: { code: 'SCM-05', title: 'Visual Supply Chain Network Designer', domain: 'sourcing' },
   neg_zopa_batna: { code: 'NEG-01', title: 'Distributive Bargaining, ZOPA & BATNA', domain: 'negotiation' },
   neg_integrative_pareto: { code: 'NEG-02', title: 'Integrative Negotiation & Pareto Frontier', domain: 'negotiation' },
   neg_should_cost: { code: 'NEG-03', title: 'Should-Cost Breakdown & Price Analysis', domain: 'negotiation' },

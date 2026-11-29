@@ -1,3 +1,4 @@
+import { BOARDROOM_PRESETS, NETWORK_CORRIDOR_PRESETS } from "./nextGenLabsEngine.js";
 // Central catalog of interactive software laboratories, neutral starter presets,
 // CSV/Excel templates, and the direct submission bridge into Course Assignments & CA.
 
@@ -1265,6 +1266,44 @@ export const LAB_CATALOG = [
       { id: 'c2', title: 'Shadow Carbon Price Tipping-Point Sensitivity', maxMarks: 25 },
       { id: 'c3', title: 'Green Premium & Carbon Abatement Cost Analysis', maxMarks: 25 },
       { id: 'c4', title: 'Sustainable Sourcing & ESG Governance Judgement', maxMarks: 25 },
+    ],
+  },
+  {
+    id: 'scm_boardroom_turnaround',
+    domain: 'SCM',
+    code: 'SCM-LAB 04',
+    title: 'Cross-Functional "Company Turnaround" Boardroom Simulation',
+    shortTitle: 'Company Turnaround Boardroom',
+    summary: 'Balance VP Sourcing, VP Operations, VP Quality, and CFO trade-offs across 4 quarters including a Q3 port disruption.',
+    duration: '60 min',
+    supportsOwnData: false,
+    presets: BOARDROOM_PRESETS,
+    defaultPresetId: BOARDROOM_PRESETS[0].id,
+    defaultPrompt: 'Defend your 4-quarter cross-functional C-Suite configuration: explain how you resolved conflicts between inventory cash lockup, supplier cost, and defect risk, and how your strategy absorbed the Q3 Tema Port shock.',
+    rubricCriteria: [
+      { id: 'c1', title: 'Cross-Functional Trade-Off & Conflict Resolution', maxMarks: 25 },
+      { id: 'c2', title: 'Q3 Disruption Resilience & Service Level Protection', maxMarks: 25 },
+      { id: 'c3', title: 'Working Capital, Cash Conversion & EBITDA ROI', maxMarks: 25 },
+      { id: 'c4', title: 'Executive Boardroom Turnaround Recommendation', maxMarks: 25 },
+    ],
+  },
+  {
+    id: 'scm_network_designer',
+    domain: 'SCM',
+    code: 'SCM-LAB 05',
+    title: 'Visual Supply Chain Network & Distribution Designer',
+    shortTitle: 'Supply Chain Network Designer',
+    summary: 'Architect hubs, distribution centres, and road/rail/green fleets across Ghana corridors and run a 30-day live flow simulation.',
+    duration: '60 min',
+    supportsOwnData: false,
+    presets: NETWORK_CORRIDOR_PRESETS,
+    defaultPresetId: NETWORK_CORRIDOR_PRESETS[0].id,
+    defaultPrompt: 'Justify your chosen hub topology (Tema/Accra/Kumasi) and transport fleet mode by comparing 30-day landed cost, on-time service fill rate, stockout days, and Scope 3 CO2e emissions.',
+    rubricCriteria: [
+      { id: 'c1', title: 'Network Topology & Regional Hub Placement', maxMarks: 25 },
+      { id: 'c2', title: '30-Day Service Level & Stockout Risk Control', maxMarks: 25 },
+      { id: 'c3', title: 'Total Logistics Cost vs. Scope 3 Carbon Efficiency', maxMarks: 25 },
+      { id: 'c4', title: 'Strategic Distribution Network Recommendation', maxMarks: 25 },
     ],
   },
   {

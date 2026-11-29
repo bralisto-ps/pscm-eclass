@@ -16,6 +16,8 @@ export const LAB_TRACK_META = {
   scm_landed_cost: { track: 'Global Logistics', accent: '#0369a1', stage: 'Incoterms & Landed Cost' },
   scm_contract_sla: { track: 'Contract Management', accent: '#b45309', stage: 'SLAs & Remedies' },
   scm_green_procurement: { track: 'Sustainable Supply Chains', accent: '#15803d', stage: 'Scope 3 & ESG' },
+  scm_boardroom_turnaround: { track: 'Executive Strategy', accent: '#0f766e', stage: 'Cross-Functional S&OP' },
+  scm_network_designer: { track: 'Network Design', accent: '#0369a1', stage: 'Hubs & Corridor Flow' },
   neg_zopa_batna: { track: 'Negotiation Science', accent: '#6d28d9', stage: 'Distributive ZOPA' },
   neg_integrative_pareto: { track: 'Negotiation Science', accent: '#6d28d9', stage: 'Integrative Pareto' },
   neg_should_cost: { track: 'Negotiation Science', accent: '#6d28d9', stage: 'Should-Cost Analysis' },
@@ -186,6 +188,30 @@ export const LAB_CONCEPT_GUIDES = {
     checklist: [
       'Air freight emits ~38× more CO₂e per tonne-km than ocean freight (0.602 vs 0.016).',
       'Identify the exact Shadow Carbon Price where the sustainable supplier overtakes the lowest-price bid.',
+    ],
+  },
+  scm_boardroom_turnaround: {
+    title: 'Cross-Functional Turnaround & S&OP Quick Reference',
+    formulas: [
+      'Net Turnaround Score = Weighted blend of EBITDA Margin, OTIF Service, Quality PPM & Cash Runway',
+      'Working Capital Lockup = Safety Stock Days × Daily COGS × Holding Rate',
+      'Q3 Port Shock Impact = Dual-Sourcing Cushion + Buffer Stock vs. Lead-Time Spike',
+    ],
+    checklist: [
+      'Check all 4 C-Suite conflict warnings (CFO vs. Operations, Sourcing vs. Quality) before locking Q4.',
+      'Compare baseline quarter profitability against Q3 shock resilience.',
+    ],
+  },
+  scm_network_designer: {
+    title: 'Supply Chain Network & Corridor Flow Quick Reference',
+    formulas: [
+      'Total 30-Day Network Cost = Hub Fixed Overhead + Transport Cost + Stockout Penalty',
+      'Corridor Fill Rate % = (Units Delivered On Time / Total Regional Demand) × 100',
+      'Scope 3 Emissions = Total Tonne-Kilometres × Fleet Mode Emission Factor',
+    ],
+    checklist: [
+      'Test opening the Kumasi Hub vs. serving northern corridors directly from Tema.',
+      'Balance fleet speed and carbon intensity using the 30-day interactive scrubber.',
     ],
   },
   neg_zopa_batna: {
