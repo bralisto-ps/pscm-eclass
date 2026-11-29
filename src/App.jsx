@@ -21,6 +21,7 @@ const QuizBuilder = lazy(() => import('./pages/lecturer/QuizBuilder.jsx'));
 const QuizResults = lazy(() => import('./pages/lecturer/QuizResults.jsx'));
 const AssignmentMarking = lazy(() => import('./pages/lecturer/AssignmentMarking.jsx'));
 const VerifyTranscript = lazy(() => import('./pages/VerifyTranscript.jsx'));
+const ExternalExaminerPortal = lazy(() => import('./pages/ExternalExaminerPortal.jsx'));
 
 function NotConfigured() {
   return (
@@ -49,6 +50,7 @@ function Gate() {
           <Route path="/activate" element={<Login mode="activate" />} />
           <Route path="/staff" element={<Login mode="staff" />} />
           <Route path="/verify/:code" element={<VerifyTranscript />} />
+          <Route path="/examine/:token" element={<ExternalExaminerPortal />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Suspense>
@@ -75,6 +77,7 @@ function Gate() {
         <Routes>
           {!isStaff && <Route path="/quiz/:attemptId" element={<ErrorBoundary><TakeQuiz /></ErrorBoundary>} />}
           <Route path="/verify/:code" element={<VerifyTranscript />} />
+          <Route path="/examine/:token" element={<ExternalExaminerPortal />} />
           <Route element={<Layout />}>
             {isStaff ? (
               <>

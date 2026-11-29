@@ -2323,121 +2323,626 @@ html.dark .notif-item.unread {
   padding: 14px 16px;
 }
 
-/* --- Editorial Thesis Supervision Workstation --- */
+/* --- Academic Editorial Thesis Supervision Studio --- */
+.thesis-serif {
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.024em;
+  text-wrap: balance;
+}
+
+/* Architectural Masthead Banner */
+.thesis-masthead {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(132deg, #0b1628 0%, #102a3d 54%, #0d4a46 100%);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 30px -18px rgba(9, 14, 23, 0.45);
+}
+.thesis-masthead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+  pointer-events: none;
+}
+.thesis-masthead-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 26px 28px 22px;
+}
+.thesis-masthead-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #99f6e4;
+  margin-bottom: 6px;
+}
+.thesis-masthead-title {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  margin: 0;
+  max-width: 720px;
+  text-wrap: balance;
+}
+.thesis-masthead-sub {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: rgba(241, 245, 249, 0.78);
+  max-width: 660px;
+}
+.thesis-masthead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.thesis-btn-glass {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+.thesis-btn-glass:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.thesis-btn-ivory {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0b1628;
+  background: #ffffff;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+}
+.thesis-btn-ivory:hover {
+  background: #f0fdfa;
+  transform: translateY(-1px);
+}
+
+/* Integrated Masthead Metric Ribbon */
+.thesis-masthead-metrics {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(7, 15, 29, 0.32);
+}
+@media (max-width: 900px) {
+  .thesis-masthead-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.thesis-metric-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 15px 20px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: background 0.16s var(--ease);
+}
+.thesis-metric-cell:last-child {
+  border-right: none;
+}
+.thesis-metric-cell:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.thesis-metric-cell.is-active {
+  background: rgba(94, 234, 212, 0.1);
+}
+.thesis-metric-cell.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #5eead4;
+}
+.thesis-metric-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(226, 232, 240, 0.72);
+}
+.thesis-metric-val {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.thesis-metric-hint {
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.62);
+}
+
+/* Next-Action Strip inside Student Masthead */
+.thesis-next-strip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(7, 15, 29, 0.36);
+  font-size: 13px;
+  color: rgba(241, 245, 249, 0.9);
+}
+
+/* Studio Command & Filter Bar */
+.thesis-command-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.thesis-command-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Studio Split Layout */
 .thesis-studio-shell {
   display: grid;
-  grid-template-columns: minmax(275px, 330px) minmax(0, 1fr);
+  grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
-@media (max-width: 960px) {
+@media (max-width: 1024px) {
   .thesis-studio-shell {
     grid-template-columns: 1fr;
   }
 }
-
-.thesis-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-.thesis-kpi-tile {
+.thesis-directory-rail {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  text-align: left;
-  padding: 16px 18px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease), transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+  gap: 10px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+  padding-right: 2px;
 }
-.thesis-kpi-tile:hover {
-  border-color: var(--teal);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
+@media (max-width: 1024px) {
+  .thesis-directory-rail {
+    position: static;
+    max-height: none;
+  }
 }
-.thesis-kpi-tile.is-active {
-  border-color: var(--teal);
-  background: var(--teal-50);
-}
-.thesis-kpi-val {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--text);
+.thesis-directory-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 4px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
+/* Monogram Avatars */
+.thesis-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+}
+.thesis-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.thesis-avatar-stack .thesis-avatar + .thesis-avatar {
+  margin-left: -9px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.thesis-avatar-more {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--line);
+}
+html.dark .thesis-avatar {
+  filter: brightness(1.25);
+}
+
+/* Curatorial Supervisee Directory Card */
 .thesis-list-item {
   width: 100%;
   text-align: left;
-  padding: 14px 16px;
+  padding: 14px 15px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+  gap: 9px;
+  transition: border-color 0.16s var(--ease), background 0.16s var(--ease), transform 0.16s var(--ease);
 }
 .thesis-list-item:hover {
   background: var(--surface-hover);
   border-color: var(--field);
+  transform: translateY(-1px);
 }
 .thesis-list-item.is-selected {
   border-color: var(--teal);
   background: var(--surface);
-  box-shadow: 0 0 0 2px rgba(11, 122, 111, 0.14);
+  box-shadow: 0 0 0 2px rgba(11, 122, 111, 0.16);
+}
+.thesis-mini-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.thesis-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--teal);
+  transition: width 0.35s var(--ease);
 }
 
+/* Monograph Workstation Shell */
+.thesis-monograph-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.thesis-monograph-cover {
+  padding: 24px 26px 20px;
+  background: linear-gradient(180deg, #faf9f5 0%, var(--surface) 100%);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+html.dark .thesis-monograph-cover {
+  background: linear-gradient(180deg, #13213a 0%, var(--surface) 100%);
+}
+.thesis-monograph-body {
+  padding: 20px 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
 .thesis-exec-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--line);
+  gap: 18px;
 }
 .thesis-meta-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 12.5px;
   color: var(--muted);
 }
 
-/* Architectural Milestone Timeline Rail (Zero thick border-l-4 stripes!) */
+/* Research Team Roster Row (No pill badge sandwiches) */
+.thesis-team-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.thesis-team-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+/* Interactive Horizontal Chapter Journey Stepper */
+.thesis-journey-wrap {
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.thesis-journey-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.thesis-journey-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.thesis-journey-summary {
+  font-size: 12px;
+  color: var(--teal-700);
+  font-weight: 600;
+}
+.thesis-journey-rail {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 6px;
+  padding-top: 4px;
+}
+.thesis-journey-track {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 17px;
+  height: 2px;
+  background: var(--line);
+  z-index: 0;
+}
+.thesis-journey-track-fill {
+  height: 100%;
+  background: var(--teal);
+  transition: width 0.4s var(--ease);
+}
+.thesis-journey-step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  color: var(--text);
+  transition: transform 0.15s var(--ease);
+}
+.thesis-journey-step:hover {
+  transform: translateY(-2px);
+}
+.thesis-journey-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  color: var(--muted);
+}
+.thesis-journey-dot.is-approved {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+.thesis-journey-dot.is-review {
+  background: var(--amber-50);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.thesis-journey-dot.is-revisions {
+  background: var(--red-50);
+  border-color: var(--red);
+  color: var(--red-ink);
+}
+.thesis-journey-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.thesis-journey-state {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Architectural Editorial Underline Tabs (Replaces Round Pill Tabs!) */
+.thesis-editorial-tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.thesis-editorial-tabs::-webkit-scrollbar {
+  display: none;
+}
+.thesis-editorial-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 2px;
+  background: transparent;
+  border: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.16s var(--ease);
+}
+.thesis-editorial-tab:hover {
+  color: var(--text);
+}
+.thesis-editorial-tab.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+.thesis-editorial-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2.5px;
+  background: var(--teal);
+}
+.thesis-editorial-tab-count {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.thesis-editorial-tab.is-active .thesis-editorial-tab-count {
+  color: var(--teal-700);
+  font-weight: 600;
+}
+
+/* Viva / Oral Defence Architectural Banner */
+.thesis-viva-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: var(--teal-50);
+  border: 1px solid var(--teal-200);
+}
+.thesis-viva-dateblock {
+  width: 56px;
+  height: 58px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--teal-200);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.thesis-viva-month {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--teal-700);
+}
+.thesis-viva-day {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+}
+.thesis-viva-body {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.thesis-viva-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--teal-700);
+}
+.thesis-viva-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--text);
+}
+.thesis-viva-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Vertical Chapter Manuscript Timeline */
 .thesis-timeline {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-left: 34px;
+  gap: 18px;
+  padding-left: 38px;
 }
 .thesis-timeline::before {
   content: '';
   position: absolute;
-  left: 13px;
-  top: 16px;
-  bottom: 16px;
+  left: 14px;
+  top: 20px;
+  bottom: 20px;
   width: 1.5px;
   background: var(--line);
 }
-.thesis-stage-item {
+.thesis-stage-card {
   position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.16s var(--ease);
+}
+.thesis-stage-card:hover {
+  border-color: var(--field);
 }
 .thesis-stage-node {
   position: absolute;
-  left: -34px;
-  top: 14px;
-  width: 28px;
-  height: 28px;
+  left: -38px;
+  top: 18px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -2446,16 +2951,18 @@ html.dark .notif-item.unread {
   font-size: 11.5px;
   font-weight: 700;
   background: var(--surface);
-  border: 1.5px solid var(--line);
+  border: 2px solid var(--line);
   color: var(--muted);
   z-index: 1;
 }
-.thesis-stage-node.is-approved {
+.thesis-stage-node.is-approved,
+.thesis-stage-node.is-done {
   background: var(--teal);
   border-color: var(--teal);
   color: #ffffff;
 }
-.thesis-stage-node.is-review {
+.thesis-stage-node.is-review,
+.thesis-stage-node.is-active {
   background: var(--amber-50);
   border-color: var(--amber);
   color: var(--amber-ink);
@@ -2465,14 +2972,46 @@ html.dark .notif-item.unread {
   border-color: var(--red);
   color: var(--red-ink);
 }
-.thesis-stage-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px 18px;
+.thesis-stage-title {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+
+/* Tactile Manuscript Upload Dock (Student Portal) */
+.thesis-upload-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--field);
+  background: var(--surface-2);
+  transition: border-color 0.16s var(--ease), background 0.16s var(--ease);
+}
+.thesis-upload-dock:hover {
+  border-color: var(--teal);
+}
+
+/* Hairline Draft List (Eliminates nested cards inside cards) */
+.thesis-draft-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  border-top: 1px solid var(--line);
+}
+.thesis-draft-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.thesis-draft-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 /* Diff Highlight Tokens (Safe React JSX spans) */
