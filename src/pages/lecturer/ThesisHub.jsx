@@ -58,7 +58,7 @@ function defaultAcademicYear() {
 }
 
 export default function ThesisHub() {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -1125,7 +1125,7 @@ export default function ThesisHub() {
                                 {/* TAB: SHARED KANBAN TASK BOARD */}
                 {detailTab === 'tasks' && (
                   <Suspense fallback={<Loading label="Loading research task board…" />}>
-                    <ThesisKanbanPanel project={activeProject} members={activeMembers} currentUserId={session?.user?.id} />
+                    <ThesisKanbanPanel project={activeProject} members={activeMembers} currentUserId={session?.user?.id || profile?.id} />
                   </Suspense>
                 )}
 
@@ -2110,7 +2110,7 @@ export default function ThesisHub() {
         <Suspense fallback={<Loading label="Opening Consultation Booker…" />}>
           <ConsultationBookerModal
             isLecturer
-            profile={{ id: session?.user?.id, full_name: profile?.full_name || 'Supervisor' }}
+            profile={{ id: session?.user?.id || profile?.id, full_name: profile?.full_name || 'Supervisor' }}
             projects={projects}
             activeProject={activeProject}
             onMeetingLogged={loadAll}
