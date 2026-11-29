@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Topbar } from '../../components/Layout.jsx';
 import Icon from '../../components/Icon.jsx';
-import { Bar, Empty, Loading, Tabs, useToast } from '../../components/ui.jsx';
+import { Empty, Loading, useToast } from '../../components/ui.jsx';
+import {
+  ThesisChapterJourney,
+  ThesisEditorialTabs,
+  ThesisMonogramAvatar,
+  ThesisProgressRing,
+  ThesisVivaBanner,
+  thesisStageNodeState,
+} from '../../components/ThesisVisualChrome.jsx';
 import PdfAnnotatorModal from '../../components/PdfAnnotatorModal.jsx';
 import DocxAnnotatorModal from '../../components/DocxAnnotatorModal.jsx';
 import ThesisDiffModal from '../../components/ThesisDiffModal.jsx';
+import { AI_DISCLOSURE_OPTIONS } from '../../lib/nextGenCourseEngine.js';
+const ThesisKanbanPanel = lazy(() => import('../../components/ThesisKanbanPanel.jsx'));
+const ConsultationBookerModal = lazy(() => import('../../components/ConsultationBookerModal.jsx'));
+const ThesisArchiveModal = lazy(() => import('../../components/ThesisArchiveModal.jsx'));
 import { PEER_CRITERIA } from '../../lib/thesisWorldClassEngine.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { openStoredFile, uploadFile } from '../../lib/files.js';
@@ -43,6 +55,9 @@ export default function ThesisPortal() {
 
   // Per-milestone upload draft state
   const [noteByMilestone, setNoteByMilestone] = useState({});
+  const [aiDeclByMilestone, setAiDeclByMilestone] = useState({});
+  const [consultOpen, setConsultOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [uploadingMilestoneId, setUploadingMilestoneId] = useState(null);
 
   // Message composer
@@ -225,6 +240,15 @@ export default function ThesisPortal() {
         p_mime_type: file.type || '',
         p_student_note: (noteByMilestone[milestone.id] || '').trim(),
       });
+      const declCode = aiDeclByMilestone[milestone.id] || AI_DISCLOSURE_OPTIONS[0].id;
+      const declObj = AI_DISCLOSURE_OPTIONS.find((o) => o.id === declCode) || AI_DISCLOSURE_OPTIONS[0];
+      const subId = res?.id || res?.submission_id;
+      if (subId) {
+        rpc('save_thesis_ai_declaration', {
+          p_submission_id: subId,
+          p_declaration: { level: declObj.id, label: declObj.label, declared_at: new Date().toISOString() },
+        }).catch(() => {});
+      }
       setNoteByMilestone((prev) => ({ ...prev, [milestone.id]: '' }));
       toast(
         isGroupProject
@@ -297,8 +321,8 @@ export default function ThesisPortal() {
   return (
     <>
       <Topbar
-        title="My Thesis Supervision"
-        sub={`${activeProject.degree_level} · ${activeProject.programme || 'Research Supervision'}`}
+        title="Dissertation Studio"
+        sub={`${activeProject.degree_level} · ${activeProject.programme || "Research Supervision"}`}
       >
         {projects.length > 1 && (
           <select
@@ -324,113 +348,133 @@ export default function ThesisPortal() {
       </Topbar>
 
       <div className="page stack">
-        {/* Editorial Thesis Executive Overview */}
-        <div className="card stack" style={{ padding: 22 }}>
-          <div className="thesis-exec-header" style={{ paddingBottom: 14 }}>
-            <div className="stack-xs" style={{ flex: 1, minWidth: 240 }}>
-              <div className="thesis-meta-row">
-                <strong className="mono" style={{ color: 'var(--teal-700)' }}>{activeProject.degree_level}</strong>
-                {isGroupProject && (
-                  <span>· Group: <strong>{activeProject.group_name || 'Research Team'}</strong> ({members.length} members)</span>
-                )}
-                <span>· {PROJECT_STATUS_META[activeProject.status]?.label || activeProject.status}</span>
-                <span>· {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</span>
-                {activeProject.academic_year && <span className="mono">· {activeProject.academic_year}</span>}
-              </div>
-              <h2 style={{ margin: '2px 0 0', fontSize: 20, lineHeight: 1.3, letterSpacing: '-0.02em' }}>{activeProject.title}</h2>
-              {activeProject.target_defence_date && (
-                <div className="tiny muted">Target Defence Date: <strong>{fmtDate(activeProject.target_defence_date)}</strong></div>
-              )}
-            </div>
-            <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-              <svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">
-                <circle cx="30" cy="30" r="24" fill="none" stroke="var(--line)" strokeWidth="5" />
-                <circle
-                  cx="30"
-                  cy="30"
-                  r="24"
-                  fill="none"
-                  stroke="var(--teal-700)"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 24}
-                  strokeDashoffset={(2 * Math.PI * 24) * (1 - (health?.progressPct || 0) / 100)}
-                  transform="rotate(-90 30 30)"
-                />
-                <text x="30" y="34" textAnchor="middle" fontSize="13" fontWeight="700" fontFamily="var(--mono)" fill="var(--text)">
-                  {health?.progressPct || 0}%
-                </text>
-              </svg>
-              <div>
-                <div className="tiny muted">Chapter Progress</div>
-                <strong className="small mono">{health?.approvedCount || 0} / {health?.totalMilestones || 0} approved</strong>
-              </div>
-            </div>
-          </div>
-
-          {defenceSchedule && (
-            <div className="card-soft between" style={{ padding: '12px 14px', flexWrap: 'wrap', gap: 10 }}>
-              <div className="stack-xs" style={{ gap: 2 }}>
-                <span className="tiny mono" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
-                  SCHEDULED VIVA / ORAL DEFENCE
-                </span>
-                <div className="small">
-                  <strong>{fmtDate(defenceSchedule.defence_date)}</strong> ·{' '}
-                  <span className="mono">{String(defenceSchedule.start_time || '').slice(0, 5)} – {String(defenceSchedule.end_time || '').slice(0, 5)}</span>
-                  {defenceSchedule.venue ? ` · ${defenceSchedule.venue}` : ''}
-                </div>
-                {(defenceSchedule.panel_chair || defenceSchedule.external_examiner) && (
-                  <div className="tiny muted">
-                    {defenceSchedule.panel_chair ? `Chair: ${defenceSchedule.panel_chair}` : ''}
-                    {defenceSchedule.panel_chair && defenceSchedule.external_examiner ? ' · ' : ''}
-                    {defenceSchedule.external_examiner ? `External Examiner: ${defenceSchedule.external_examiner}` : ''}
+        {/* Personal Dissertation Monograph Masthead */}
+        {(() => {
+          const nextStage = milestones.find((m) => m.status !== "approved");
+          return (
+            <section className="thesis-masthead">
+              <div className="thesis-masthead-top">
+                <div style={{ flex: 1, minWidth: 260 }}>
+                  <div className="thesis-masthead-kicker">
+                    {activeProject.degree_level}
+                    {activeProject.programme ? ` · ${activeProject.programme}` : ""}
+                    {activeProject.academic_year ? ` · ${activeProject.academic_year}` : ""}
+                    {isGroupProject ? ` · ${activeProject.group_name || "Research Group"} (${members.length} members)` : ""}
                   </div>
+                  <h1 className="thesis-masthead-title">{activeProject.title}</h1>
+                  <p className="thesis-masthead-sub">
+                    Status: <strong style={{ color: "#ffffff" }}>{PROJECT_STATUS_META[activeProject.status]?.label || activeProject.status}</strong>
+                    {" · "}Ethics: <strong style={{ color: "#ffffff" }}>{ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</strong>
+                    {activeProject.target_defence_date ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}` : ""}
+                  </p>
+                </div>
+
+                <div className="row" style={{ gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+                  <ThesisProgressRing
+                    pct={health?.progressPct || 0}
+                    size={82}
+                    onDark
+                    label={`${health?.approvedCount || 0}/${health?.totalMilestones || 0}`}
+                  />
+                  <div className="stack-xs" style={{ gap: 8 }}>
+                    <button type="button" className="thesis-btn-ivory" onClick={() => setConsultOpen(true)}>
+                      <Icon name="calendar" size={14} /> Book Consultation
+                    </button>
+                    <button type="button" className="thesis-btn-glass" onClick={() => setArchiveOpen(true)}>
+                      <Icon name="book" size={14} /> Research Archive
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="thesis-next-strip">
+                <div>
+                  {nextStage ? (
+                    <>
+                      <span style={{ color: "#99f6e4", fontWeight: 600 }}>Next Milestone: </span>
+                      <strong>{nextStage.title}</strong>
+                      {nextStage.due_date ? <span className="mono" style={{ opacity: 0.8 }}> · Target {fmtDate(nextStage.due_date)}</span> : null}
+                    </>
+                  ) : (
+                    <span style={{ color: "#5eead4", fontWeight: 600 }}>All dissertation milestones approved — ready for final binding &amp; viva.</span>
+                  )}
+                </div>
+                {nextStage && (
+                  <button
+                    type="button"
+                    className="thesis-btn-glass"
+                    style={{ padding: "5px 11px", fontSize: 12 }}
+                    onClick={() => {
+                      setTab("chapters");
+                      setTimeout(() => {
+                        document.getElementById(`portal-stage-${nextStage.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 40);
+                    }}
+                  >
+                    Jump to Stage →
+                  </button>
                 )}
               </div>
-              {defenceSchedule.meeting_link && (
-                <a href={defenceSchedule.meeting_link} target="_blank" rel="noreferrer" className="btn btn-sm btn-primary">
-                  Join Defence Link
-                </a>
-              )}
-            </div>
-          )}
+            </section>
+          );
+        })()}
 
-          {isGroupProject && members.length > 0 && (
-            <div className="card-soft stack-sm" style={{ padding: '10px 12px', gap: 6 }}>
-              <div className="tiny muted"><strong>Research Group Members</strong> — any member can upload drafts, read annotations & reply</div>
-              <div className="row-wrap" style={{ gap: 6 }}>
-                {members.map((m) => {
-                  const isMe = m.student_id === session?.user?.id || (profile?.index_no && m.student_index_no === profile.index_no);
-                  return (
-                    <span
-                      key={m.id || m.student_index_no}
-                      className={`badge ${isMe ? 'badge-teal' : 'badge-muted'}`}
-                      style={{ fontSize: 11 }}
-                    >
-                      {m.student_name} ({m.student_index_no}){m.is_leader ? ' · Lead' : ''}{isMe ? ' · You' : ''}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+        {/* Interactive Horizontal Chapter Journey Map */}
+        <ThesisChapterJourney
+          milestones={milestones}
+          onSelectStage={(m) => {
+            setTab("chapters");
+            setTimeout(() => {
+              document.getElementById(`portal-stage-${m.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }, 40);
+          }}
+        />
 
-          <Bar value={health?.progressPct || 0} color="var(--teal)" />
-          <div className="notice notice-info tiny">
-            <strong>Best Practice:</strong> Upload chapter drafts as <strong>PDF</strong> (or Word <code>.docx</code>) so your supervisor can pin comments directly onto specific pages/paragraphs — {isGroupProject ? 'every member of your group' : 'you'} will get an instant notification and can reply to each comment right inside this portal.
+        {/* Scheduled Viva Banner */}
+        {defenceSchedule && <ThesisVivaBanner schedule={defenceSchedule} />}
+
+        {/* Research Team Roster (Monogram avatars, zero pill clutter) */}
+        {isGroupProject && members.length > 0 && (
+          <div className="card" style={{ padding: "14px 20px" }}>
+            <div className="thesis-team-strip" style={{ borderTop: 0, paddingTop: 0 }}>
+              <span className="tiny muted" style={{ fontWeight: 600 }}>Research Group Members:</span>
+              {members.map((m) => {
+                const isMe = m.student_id === session?.user?.id || (profile?.index_no && m.student_index_no === profile.index_no);
+                return (
+                  <div key={m.id || m.student_index_no} className="thesis-team-member">
+                    <ThesisMonogramAvatar name={m.student_name} size={28} />
+                    <div>
+                      <span style={{ fontWeight: 600 }}>{m.student_name}</span>
+                      <span className="mono tiny muted">
+                        {" · "}{m.student_index_no}{m.is_leader ? " · Lead" : ""}{isMe ? " · You" : ""}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
-        <Tabs
+        {/* Editorial Underline Navigation Tabs */}
+        <ThesisEditorialTabs
           value={tab}
           onChange={setTab}
           tabs={[
-            { id: 'chapters', label: `Chapters & Drafts (${milestones.length})` },
-            { id: 'messages', label: `Supervisor Messages (${messages.length})` },
-            { id: 'meetings', label: `Meeting Log (${meetings.length})` },
-            ...(isGroupProject ? [{ id: 'peer', label: `Peer Check${myPeerReviews.length > 0 ? ' ✓' : ''}` }] : []),
+            { id: "chapters", label: "Chapters & Manuscript", count: milestones.length },
+            { id: "tasks", label: "Task Board" },
+            { id: "messages", label: "Supervisor Messages", count: messages.length },
+            { id: "meetings", label: "Meeting Log", count: meetings.length },
+            ...(isGroupProject ? [{ id: "peer", label: myPeerReviews.length > 0 ? "Peer Check ✓" : "Peer Check" }] : []),
           ]}
         />
+
+                {/* TAB: SHARED TASK BOARD */}
+        {tab === 'tasks' && (
+          <Suspense fallback={<Loading label="Loading research task board…" />}>
+            <ThesisKanbanPanel project={activeProject} members={members} currentUserId={session?.user?.id} />
+          </Suspense>
+        )}
 
         {/* TAB 1: CHAPTERS & SUBMISSIONS */}
         {tab === 'chapters' && (
@@ -439,16 +483,21 @@ export default function ThesisPortal() {
               const mSubs = submissions.filter((s) => s.milestone_id === m.id);
               const st = MILESTONE_STATUS_META[m.status] || MILESTONE_STATUS_META.not_started;
               const isUploading = uploadingMilestoneId === m.id;
+              const nodeCls = thesisStageNodeState(m.status);
               const isDone = m.status === 'approved';
-              const isActive = m.status === 'submitted' || m.status === 'under_review' || m.status === 'revisions_requested';
               return (
-                <div key={m.id} className="thesis-stage-card stack-sm">
-                  <span className={`thesis-stage-node ${isDone ? 'is-done' : isActive ? 'is-active' : ''}`} aria-hidden="true" />
-                  <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <div className="thesis-meta-row">
-                      <span className="mono tiny muted">Stage {idx + 1}</span>
-                      <strong className="small" style={{ color: 'var(--text)' }}>{m.title}</strong>
-                      <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>· {st.label}</span>
+                <div key={m.id} id={`portal-stage-${m.id}`} className="thesis-stage-card">
+                  <span className={`thesis-stage-node ${nodeCls}`} aria-hidden="true">
+                    {isDone ? <Icon name="check" size={13} /> : String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <div className="thesis-meta-row">
+                        <span className="mono tiny">Stage {String(idx + 1).padStart(2, '0')}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
+                      </div>
+                      <h3 className="thesis-stage-title">{m.title}</h3>
                     </div>
                     <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
                       {mSubs.length >= 2 && (
@@ -464,8 +513,8 @@ export default function ThesisPortal() {
                     </div>
                   </div>
 
-                  {/* Upload new draft version */}
-                  <div className="card-soft row-wrap" style={{ padding: 10, gap: 8, alignItems: 'center' }}>
+                  {/* Tactile Manuscript Upload Dock */}
+                  <div className="thesis-upload-dock">
                     <input
                       className="input"
                       style={{ flex: 1, minWidth: 200, minHeight: 34, fontSize: 13 }}
@@ -473,6 +522,17 @@ export default function ThesisPortal() {
                       value={noteByMilestone[m.id] || ''}
                       onChange={(e) => setNoteByMilestone((prev) => ({ ...prev, [m.id]: e.target.value }))}
                     />
+                    <select
+                      className="select"
+                      style={{ width: 220, minHeight: 34, fontSize: 12 }}
+                      value={aiDeclByMilestone[m.id] || AI_DISCLOSURE_OPTIONS[0].id}
+                      onChange={(e) => setAiDeclByMilestone((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                      title="Academic integrity: declare any AI tool assistance used in this draft"
+                    >
+                      {AI_DISCLOSURE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>AI Disclosure: {opt.label}</option>
+                      ))}
+                    </select>
                     <label className="btn btn-sm btn-primary" style={{ cursor: isUploading ? 'wait' : 'pointer' }}>
                       <Icon name="upload" size={14} /> {isUploading ? 'Uploading…' : mSubs.length ? `Upload v${(m.latest_version_no || mSubs.length) + 1}` : 'Upload Draft (PDF / DOCX)'}
                       <input
@@ -491,14 +551,14 @@ export default function ThesisPortal() {
 
                   {/* Version History & Supervisor Feedback */}
                   {mSubs.length > 0 && (
-                    <div className="stack-sm">
+                    <div className="thesis-draft-list">
                       {mSubs.map((sub) => {
                         const fileKind = detectThesisFileKind(sub.file_name, sub.mime_type);
                         const anns = Array.isArray(sub.annotations) ? sub.annotations : [];
                         const openCount = anns.filter((a) => !a.studentResolved).length;
                         const revMeta = MILESTONE_STATUS_META[sub.review_status === 'pending' ? 'submitted' : sub.review_status] || MILESTONE_STATUS_META.submitted;
                         return (
-                          <div key={sub.id} className="card-soft stack-sm" style={{ padding: 12, background: 'var(--surface)' }}>
+                          <div key={sub.id} className="thesis-draft-row">
                             <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
                               <div className="row-wrap" style={{ gap: 8 }}>
                                 <span className="badge badge-blue mono">v{sub.version_no}</span>
@@ -506,7 +566,7 @@ export default function ThesisPortal() {
                                 <span className={`badge ${revMeta.cls}`}>{revMeta.label}</span>
                                 <span className="tiny muted">
                                   {sub.uploaded_by_name ? `by ${sub.uploaded_by_name} · ` : ''}
-                                  {fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}
+                                  {fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}{sub.ai_declaration?.label ? ` · AI: ${sub.ai_declaration.label}` : ''}
                                 </span>
                               </div>
                               <div className="row-wrap" style={{ gap: 6 }}>
@@ -830,6 +890,27 @@ export default function ThesisPortal() {
           submissions={diffTarget.subs}
           onClose={() => setDiffTarget(null)}
         />
+      )}
+
+      {consultOpen && (
+        <Suspense fallback={<Loading label="Opening Consultation Booker…" />}>
+          <ConsultationBookerModal
+            isLecturer={false}
+            profile={{ id: session?.user?.id, full_name: profile?.full_name || 'Student' }}
+            projects={projects}
+            activeProject={activeProject}
+            onClose={() => setConsultOpen(false)}
+          />
+        </Suspense>
+      )}
+      {archiveOpen && (
+        <Suspense fallback={<Loading label="Opening Research Archive…" />}>
+          <ThesisArchiveModal
+            isLecturer={false}
+            activeProject={activeProject}
+            onClose={() => setArchiveOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Student Read-Only + Reply DOCX Annotator */}

@@ -14,6 +14,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { rpc, run, supabase, safeFileName } from '../../lib/supabase.js';
 import { getSignedFileUrl, isViewOnlyPath, openStoredFile, removeFiles, setViewOnlyFlag, stripViewOnly, uploadFile, SUBMISSION_ACCEPT } from '../../lib/files.js';
 const SecureSlideViewer = lazy(() => import('../../components/SecureSlideViewer.jsx'));
+const SocialReadingModal = lazy(() => import('../../components/SocialReadingModal.jsx'));
 const StudentCourseLabs = lazy(() => import('../../components/labs/StudentCourseLabs.jsx'));
 const LabRunnerModal = lazy(() => import('../../components/labs/LabRunnerModal.jsx'));
 import CheckInModal from '../../components/CheckIn.jsx';
@@ -256,7 +257,7 @@ export default function StudentCourse() {
           {tab === 'assignments' && <Assignments assignments={visibleAssignments} exemplars={data.exemplars} course={course} profile={profile} cohort={data.cohort} reviewBySubmission={reviewBySubmission} reload={reload} />}
           {tab === 'labs' && (
             <Suspense fallback={<Loading label="Loading software labs…" />}>
-              <StudentCourseLabs course={course} assignments={visibleAssignments} reload={reload} />
+              <StudentCourseLabs course={course} assignments={visibleAssignments} quizzes={data.quizzes || []} reload={reload} />
             </Suspense>
           )}
           {tab === 'slots' && <SlotsPanel course={course} />}
@@ -304,6 +305,7 @@ function Materials({ data, course, profile, onQuizzes, graded }) {
   const [savingOffline, setSavingOffline] = useState(false);
   const [offlineIds, setOfflineIds] = useState(() => new Set());
   const [toolkitOpen, setToolkitOpen] = useState(false);
+  const [socialMat, setSocialMat] = useState(null);
   const groups = useMemo(() => {
     const g = data.modules.map((m) => ({ ...m, items: data.materials.filter((x) => x.module_id === m.id) }));
     const loose = data.materials.filter((x) => !x.module_id);
@@ -518,30 +520,49 @@ function Materials({ data, course, profile, onQuizzes, graded }) {
                     );
                   }
                   return (
-                    <button key={m.id} type="button" className="list-row" onClick={() => open(m)}>
-                      <KindTag kind={m.kind} />
-                      <span className="list-main">
-                        <span className="title">{m.title}</span>
-                        <span className="tiny muted">
-                          {m.url ? hostOf(m.url) : fmtBytes(m.size_bytes)} · added {relative(m.created_at)}
+                    <div key={m.id} className="list-row" style={{ alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => open(m)}
+                        style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, background: 'transparent', border: 0, padding: 0, textAlign: 'left', cursor: 'pointer', color: 'inherit' }}
+                      >
+                        <KindTag kind={m.kind} />
+                        <span className="list-main">
+                          <span className="title">{m.title}</span>
+                          <span className="tiny muted">
+                            {m.url ? hostOf(m.url) : fmtBytes(m.size_bytes)} · added {relative(m.created_at)}
+                          </span>
                         </span>
-                      </span>
-                      <span className="list-actions" style={{ borderTop: 0, width: 'auto', paddingTop: 0 }}>
+                      </button>
+                      <span className="list-actions" style={{ borderTop: 0, width: 'auto', paddingTop: 0, gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => setSocialMat(m)}
+                          title="Read peer notes, ask page-linked questions, or flag confusing slides"
+                        >
+                          <Icon name="chat" size={13} /> Notes
+                        </button>
                         {offlineIds.has(m.id) && <span className="badge badge-teal">Offline</span>}
                         {seen && (
                           <span className="viewed-tag">
                             <Icon name="check" size={14} /> Viewed
                           </span>
                         )}
-                        {isViewOnlyPath(m.storage_path) ? (
-                          <span className="tiny muted nowrap" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Icon name="lock" size={14} /> Read-only
-                          </span>
-                        ) : (
-                          <Icon name={m.url ? 'link' : 'download'} size={17} style={{ color: 'var(--muted)' }} />
-                        )}
+                        <button
+                          type="button"
+                          className="icon-btn plain"
+                          onClick={() => open(m)}
+                          aria-label={`Open ${m.title}`}
+                        >
+                          {isViewOnlyPath(m.storage_path) ? (
+                            <Icon name="lock" size={15} />
+                          ) : (
+                            <Icon name={m.url ? 'link' : 'download'} size={16} />
+                          )}
+                        </button>
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
