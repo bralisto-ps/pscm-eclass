@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { rpc, rpcAll, run, supabase } from '../../lib/supabase.js';
 import { fmtFull, fmtNumber, pct } from '../../lib/format.js';
@@ -20,6 +20,7 @@ import RubricGrader, { RubricEditor } from '../../components/RubricGrader.jsx';
 import BulkNudgeModal from '../../components/BulkNudgeModal.jsx';
 import MarkReviewQueue from '../../components/MarkReviewQueue.jsx';
 import { AI_STRICTNESS_OPTIONS, aiGradeQuestionGroups } from '../../lib/aiGrade.js';
+const AnswerClusterModal = lazy(() => import('../../components/AnswerClusterModal.jsx'));
 
 const BINS = [
   { label: '0–39%', lo: 0, hi: 39.999, color: 'var(--amber)' },
@@ -45,6 +46,7 @@ export default function QuizResults() {
   const tab = searchParams.get('tab') || 'gradebook';
   const setTab = (t) => setSearchParams({ tab: t }, { replace: true });
   const [regrading, setRegrading] = useState(false);
+  const [showClusters, setShowClusters] = useState(false);
   const [showFeaturesSql, setShowFeaturesSql] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const { data, error, loading, reload, setData } = useLoad(async () => {
@@ -129,6 +131,9 @@ export default function QuizResults() {
           <Link to={`/teach/course/${quiz.courses.id}?tab=quizzes`} className="btn"><Icon name="chevronLeft" /> Quizzes</Link>
         ) : (
           <>
+            <button type="button" className="btn" onClick={() => setShowClusters(true)} title="Group similar open-ended answers and batch-grade them together">
+              <Icon name="layers" size={16} /> Answer Clusters
+            </button>
             <button type="button" className="btn" onClick={() => setRegrading(true)} disabled={busy} title="Re-score all submitted objective & short-answer attempts using current keys/marks">
               <Icon name="refresh" size={16} /> Regrade quiz
             </button>
@@ -200,6 +205,11 @@ export default function QuizResults() {
           onClose={() => setRegrading(false)}
           onConfirm={() => act(doRegrade)}
         />
+      )}
+      {showClusters && (
+        <Suspense fallback={<Loading label="Clustering open-ended answers…" />}>
+          <AnswerClusterModal quiz={quiz} queue={data.queue || []} onGraded={reload} onClose={() => setShowClusters(false)} />
+        </Suspense>
       )}
       {showFeaturesSql && (
         <Modal title="Enable New Feature RPCs in Supabase" onClose={() => setShowFeaturesSql(false)} wide>

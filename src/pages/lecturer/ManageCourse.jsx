@@ -21,6 +21,8 @@ const AnnouncementsTab = lazy(() => import('./course/AnnouncementsTab.jsx'));
 const Messages = lazy(() => import('../../components/Messages.jsx'));
 const SettingsTab = lazy(() => import('./course/SettingsTab.jsx'));
 const StudentPreview = lazy(() => import('../../components/StudentPreview.jsx'));
+const AccreditationEvidenceModal = lazy(() => import('../../components/AccreditationEvidenceModal.jsx'));
+const MasteryGatesModal = lazy(() => import('../../components/MasteryGatesModal.jsx'));
 
 const TABS = [
   { id: 'materials', label: 'Materials' },
@@ -45,19 +47,23 @@ const EXAMINER_TABS = ['quizzes', 'assignments', 'labs', 'ca', 'outcomes', 'stud
 
 export default function ManageCourse() {
   const { courseId } = useParams();
-  const { isTA } = useAuth();
+  const { isTA, profile } = useAuth();
   const [params, setParams] = useSearchParams();
   const [previewStudent, setPreviewStudent] = useState(false);
+  const [showAccreditation, setShowAccreditation] = useState(false);
+  const [showMasteryGates, setShowMasteryGates] = useState(false);
   const { data: loaded, error, loading, reload } = useLoad(async () => {
-    const [courseRow, countsRow, staffRole] = await Promise.all([
+    const [courseRow, countsRow, staffRole, quizzesList] = await Promise.all([
       run(supabase.from('courses').select('*').eq('id', courseId).maybeSingle()),
       rpc('course_attention_counts', { p_course: courseId }).catch(() => null),
       rpc('my_course_staff_role', { p_course: courseId }).catch(() => null),
+      supabase.from('quizzes').select('id, title').eq('course_id', courseId).then((r) => r.data || []).catch(() => []),
     ]);
     return {
       course: courseRow,
       counts: countsRow || { unreplied_messages: 0, unanswered_qa: 0, pending_excuses: 0, pending_reviews: 0 },
       staffRole: staffRole || '',
+      quizzes: quizzesList || [],
     };
   }, [courseId]);
   const course = loaded?.course;
@@ -97,6 +103,30 @@ export default function ManageCourse() {
             {isPureTA && <span className="band-chip">Teaching assistant</span>}
             {course.semester && <span className="band-chip hide-xs">{course.semester}</span>}
             {course.archived && <span className="band-chip">Archived</span>}
+            {!isPureTA && !isExaminer && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: 'rgba(0,0,0,0.22)', color: '#ffffff', borderColor: 'transparent' }}
+                  onClick={() => setShowMasteryGates(true)}
+                  title="Configure adaptive pre-lab readiness gates"
+                >
+                  <Icon name="shield" size={14} />
+                  <span className="hide-xs">Mastery Gates</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: 'rgba(0,0,0,0.22)', color: '#ffffff', borderColor: 'transparent' }}
+                  onClick={() => setShowAccreditation(true)}
+                  title="Export 1-click CIPS & GTEC Accreditation Evidence Pack"
+                >
+                  <Icon name="award" size={14} />
+                  <span className="hide-xs">CIPS Evidence</span>
+                </button>
+              </>
+            )}
             <NotificationBell dark />
             {!isExaminer && (
               <button
@@ -173,6 +203,16 @@ export default function ManageCourse() {
           </Suspense>
         </ErrorBoundary>
       </div>
+      {showAccreditation && (
+        <Suspense fallback={<Loading label="Building CIPS accreditation pack…" />}>
+          <AccreditationEvidenceModal course={course} lecturerName={profile?.full_name || 'Course Lecturer'} onClose={() => setShowAccreditation(false)} />
+        </Suspense>
+      )}
+      {showMasteryGates && (
+        <Suspense fallback={<Loading label="Loading mastery pathways…" />}>
+          <MasteryGatesModal course={course} quizzes={loaded?.quizzes || []} onSaved={reload} onClose={() => setShowMasteryGates(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

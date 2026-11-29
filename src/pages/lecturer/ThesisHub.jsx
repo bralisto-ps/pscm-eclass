@@ -1,21 +1,33 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Topbar } from '../../components/Layout.jsx';
 import Icon from '../../components/Icon.jsx';
-import { Bar, Confirm, Empty, Loading, Modal, Tabs, useToast } from '../../components/ui.jsx';
+import { Confirm, Empty, Loading, Modal, useToast } from '../../components/ui.jsx';
+import {
+  ThesisChapterJourney,
+  ThesisEditorialTabs,
+  ThesisMonogramAvatar,
+  ThesisProgressRing,
+  ThesisVivaBanner,
+  thesisStageNodeState,
+} from '../../components/ThesisVisualChrome.jsx';
 import PdfAnnotatorModal from '../../components/PdfAnnotatorModal.jsx';
 import DocxAnnotatorModal from '../../components/DocxAnnotatorModal.jsx';
 import ThesisScoreSheetModal from '../../components/ThesisScoreSheetModal.jsx';
 import ThesisDiffModal from '../../components/ThesisDiffModal.jsx';
 import ThesisSimilarityModal from '../../components/ThesisSimilarityModal.jsx';
 import ThesisDefenceModal from '../../components/ThesisDefenceModal.jsx';
+const ExternalExaminerModal = lazy(() => import('../../components/ExternalExaminerModal.jsx'));
+const ThesisKanbanPanel = lazy(() => import('../../components/ThesisKanbanPanel.jsx'));
+const ConsultationBookerModal = lazy(() => import('../../components/ConsultationBookerModal.jsx'));
+const ThesisArchiveModal = lazy(() => import('../../components/ThesisArchiveModal.jsx'));
 import { useAuth } from '../../lib/auth.jsx';
 import { openStoredFile, uploadFile } from '../../lib/files.js';
 import { fmtBytes, fmtDate, fmtDateTime, relative } from '../../lib/format.js';
 import { downloadText, downloadWorkbook } from '../../lib/sheets.js';
 import { rpc, safeFileName, supabase } from '../../lib/supabase.js';
 import { buildTypedResponsePdfBlob } from '../../lib/textPdf.js';
-import { THESIS_GROUP_SQL, THESIS_PORTAL_SQL, WORLDCLASS_SUITE_SQL } from '../../lib/allFeaturesSql.js';
+import { NEXTGEN_11_SQL, THESIS_GROUP_SQL, THESIS_PORTAL_SQL, WORLDCLASS_SUITE_SQL } from '../../lib/allFeaturesSql.js';
 import { computePeerContributionSummary } from '../../lib/thesisWorldClassEngine.js';
 import {
   DEGREE_LEVELS,
@@ -78,7 +90,10 @@ export default function ThesisHub() {
   const [defenceOpen, setDefenceOpen] = useState(false);
   const [diffTarget, setDiffTarget] = useState(null); // { milestone, subs }
   const [similarityTarget, setSimilarityTarget] = useState(null); // { sub, milestone }
-  const [sqlTab, setSqlTab] = useState('worldclass'); // worldclass | group | base
+  const [sqlTab, setSqlTab] = useState('nextgen11'); // nextgen11 | worldclass | group | base
+  const [examinerOpen, setExaminerOpen] = useState(false);
+  const [consultOpen, setConsultOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [annotatorSub, setAnnotatorSub] = useState(null); // { sub, milestone, kind }
 
@@ -793,91 +808,138 @@ export default function ThesisHub() {
   return (
     <>
       <Topbar
-        title="Thesis & Dissertation Supervision"
-        sub="Track supervisees, annotate PDF/Word chapters, log meetings, and notify students automatically"
+        title="Thesis Studio"
+        sub="Academic research supervision & monograph review"
       >
-        {projects.length > 0 && (
-          <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
-            <Icon name="calendar" size={15} /> Viva / Defence ({Object.keys(schedulesByProj).length})
-          </button>
-        )}
-        {projects.length > 0 && (
-          <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
-            <Icon name="award" size={15} /> Score Sheet ({totalStudentsCount})
-          </button>
-        )}
-        {projects.length > 0 && (
-          <button type="button" className="btn btn-sm" onClick={exportSupervisionRegisterExcel}>
-            <Icon name="download" size={15} /> Register (.xlsx)
-          </button>
-        )}
-        <button type="button" className="btn btn-sm" onClick={() => setBulkOpen(true)}>
-          <Icon name="upload" size={15} /> Bulk Import
-        </button>
         <button type="button" className="btn btn-sm btn-primary" onClick={() => setAddOpen(true)}>
           <Icon name="plus" size={15} /> Add Supervisee / Group
         </button>
       </Topbar>
 
       <div className="page stack">
-        {/* Editorial Supervision KPI Strip */}
-        <div className="thesis-kpi-strip">
-          <button type="button" className={`thesis-kpi-tile ${filterMode === 'all' ? 'is-active' : ''}`} onClick={() => setFilterMode('all')}>
-            <span className="tiny muted">Projects / Students</span>
-            <strong className="mono" style={{ fontSize: 22 }}>{cohort.totalSupervisees} <span className="tiny muted" style={{ fontSize: 12.5 }}>({totalStudentsCount} total)</span></strong>
-            <span className="tiny muted">Avg progress {cohort.avgProgressPct}%</span>
-          </button>
-          <button type="button" className={`thesis-kpi-tile ${filterMode === 'pending' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'pending' ? 'all' : 'pending')}>
-            <span className="tiny muted">Needs My Review</span>
-            <strong className="mono" style={{ fontSize: 22, color: cohort.pendingReviews > 0 ? '#d97706' : 'var(--teal-700)' }}>{cohort.pendingReviews}</strong>
-            <span className="tiny muted">{cohort.pendingReviews ? 'Filter review queue' : 'All drafts reviewed'}</span>
-          </button>
-          <button type="button" className={`thesis-kpi-tile ${filterMode === 'silent' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'silent' ? 'all' : 'silent')}>
-            <span className="tiny muted">Silent 14+ Days</span>
-            <strong className="mono" style={{ fontSize: 22, color: cohort.silentCount > 0 ? 'var(--red)' : 'var(--muted)' }}>{cohort.silentCount}</strong>
-            <span className="tiny muted">Needs supervisor check-in</span>
-          </button>
-          <div className="thesis-kpi-tile" style={{ cursor: 'default' }}>
-            <span className="tiny muted">Avg Turnaround</span>
-            <strong className="mono" style={{ fontSize: 22 }}>{cohort.avgTurnaroundDays !== null ? `${cohort.avgTurnaroundDays}d` : '—'}</strong>
-            <span className="tiny muted">Submit → feedback SLA</span>
+        {/* Architectural Academic Supervision Masthead */}
+        <section className="thesis-masthead">
+          <div className="thesis-masthead-top">
+            <div style={{ flex: 1, minWidth: 260 }}>
+              <div className="thesis-masthead-kicker">PSCM Research Supervision · {cohort.totalSupervisees} Active {cohort.totalSupervisees === 1 ? "Monograph" : "Monographs"}</div>
+              <h1 className="thesis-masthead-title">Thesis &amp; Dissertation Supervision Studio</h1>
+              <p className="thesis-masthead-sub">
+                Review chapter manuscripts, pin inline PDF &amp; Word comments, coordinate viva panels, and issue external examiner links from one editorial workspace.
+              </p>
+            </div>
+            <div className="thesis-masthead-actions">
+              <button type="button" className="thesis-btn-glass" onClick={() => setConsultOpen(true)}>
+                <Icon name="clock" size={14} /> Office Hours
+              </button>
+              <button type="button" className="thesis-btn-glass" onClick={() => setArchiveOpen(true)}>
+                <Icon name="book" size={14} /> Research Archive
+              </button>
+              <button type="button" className="thesis-btn-ivory" onClick={() => setAddOpen(true)}>
+                <Icon name="plus" size={14} /> Add Supervisee
+              </button>
+            </div>
           </div>
-          <button type="button" className={`thesis-kpi-tile ${filterMode === 'defence' ? 'is-active' : ''}`} onClick={() => setFilterMode(filterMode === 'defence' ? 'all' : 'defence')}>
-            <span className="tiny muted">Defence Ready</span>
-            <strong className="mono" style={{ fontSize: 22, color: 'var(--teal-700)' }}>{cohort.defenceReady}</strong>
-            <span className="tiny muted">Completed or ≥95%</span>
-          </button>
-        </div>
 
-        {/* Filter & Search Bar */}
-        <div className="card row-wrap" style={{ padding: 12, gap: 10, alignItems: 'center' }}>
-          <input
-            className="input"
-            style={{ flex: 1, minWidth: 210 }}
-            placeholder="Search student name, index number, or thesis topic…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select className="select" style={{ width: 140 }} value={degreeFilter} onChange={(e) => setDegreeFilter(e.target.value)}>
-            <option value="ALL">All Levels</option>
-            {DEGREE_LEVELS.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <button type="button" className="btn btn-sm" onClick={loadAll} title="Refresh">
-            <Icon name="refresh" size={14} /> Refresh
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSqlModalOpen(true)}>
-            SQL
-          </button>
+          <div className="thesis-masthead-metrics">
+            <button
+              type="button"
+              className={`thesis-metric-cell ${filterMode === "all" ? "is-active" : ""}`}
+              onClick={() => setFilterMode("all")}
+            >
+              <span className="thesis-metric-label">Supervisees &amp; Groups</span>
+              <strong className="thesis-metric-val">
+                {cohort.totalSupervisees} <span style={{ fontSize: 13, fontWeight: 500, opacity: 0.7 }}>({totalStudentsCount} students)</span>
+              </strong>
+              <span className="thesis-metric-hint">Cohort avg progress {cohort.avgProgressPct}%</span>
+            </button>
+            <button
+              type="button"
+              className={`thesis-metric-cell ${filterMode === "pending" ? "is-active" : ""}`}
+              onClick={() => setFilterMode(filterMode === "pending" ? "all" : "pending")}
+            >
+              <span className="thesis-metric-label">Awaiting Review</span>
+              <strong className="thesis-metric-val" style={{ color: cohort.pendingReviews > 0 ? "#fcd34d" : "#5eead4" }}>
+                {cohort.pendingReviews}
+              </strong>
+              <span className="thesis-metric-hint">{cohort.pendingReviews ? "Click to filter queue" : "Queue cleared"}</span>
+            </button>
+            <button
+              type="button"
+              className={`thesis-metric-cell ${filterMode === "silent" ? "is-active" : ""}`}
+              onClick={() => setFilterMode(filterMode === "silent" ? "all" : "silent")}
+            >
+              <span className="thesis-metric-label">Silent 14+ Days</span>
+              <strong className="thesis-metric-val" style={{ color: cohort.silentCount > 0 ? "#fca5a5" : "#e2e8f0" }}>
+                {cohort.silentCount}
+              </strong>
+              <span className="thesis-metric-hint">Requires supervisor check-in</span>
+            </button>
+            <div className="thesis-metric-cell" style={{ cursor: "default" }}>
+              <span className="thesis-metric-label">Review Turnaround SLA</span>
+              <strong className="thesis-metric-val">{cohort.avgTurnaroundDays !== null ? `${cohort.avgTurnaroundDays}d` : "—"}</strong>
+              <span className="thesis-metric-hint">Draft submitted → reviewed</span>
+            </div>
+            <button
+              type="button"
+              className={`thesis-metric-cell ${filterMode === "defence" ? "is-active" : ""}`}
+              onClick={() => setFilterMode(filterMode === "defence" ? "all" : "defence")}
+            >
+              <span className="thesis-metric-label">Defence Ready</span>
+              <strong className="thesis-metric-val" style={{ color: "#5eead4" }}>{cohort.defenceReady}</strong>
+              <span className="thesis-metric-hint">Completed or ≥95% cleared</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Studio Command & Filter Ribbon */}
+        <div className="thesis-command-bar">
+          <div className="thesis-command-group" style={{ flex: 1, minWidth: 260 }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 210 }}
+              placeholder="Search supervisee, index number, group, or dissertation topic…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select className="select" style={{ width: 136 }} value={degreeFilter} onChange={(e) => setDegreeFilter(e.target.value)}>
+              <option value="ALL">All Levels</option>
+              {DEGREE_LEVELS.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </div>
+          <div className="thesis-command-group">
+            {projects.length > 0 && (
+              <>
+                <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
+                  <Icon name="calendar" size={14} /> Viva Schedule ({Object.keys(schedulesByProj).length})
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
+                  <Icon name="award" size={14} /> Score Sheet ({totalStudentsCount})
+                </button>
+                <button type="button" className="btn btn-sm" onClick={exportSupervisionRegisterExcel}>
+                  <Icon name="download" size={14} /> Register .xlsx
+                </button>
+              </>
+            )}
+            <button type="button" className="btn btn-sm" onClick={() => setBulkOpen(true)}>
+              <Icon name="upload" size={14} /> Bulk Import
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={loadAll} title="Refresh">
+              <Icon name="refresh" size={14} />
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSqlModalOpen(true)}>
+              SQL
+            </button>
+          </div>
         </div>
 
         {loading ? (
-          <Loading label="Loading thesis supervisees…" />
+          <Loading label="Loading thesis studio…" />
         ) : projects.length === 0 ? (
           <Empty
             icon="award"
             title="No thesis supervisees yet"
             action={
-              <div className="row-wrap" style={{ gap: 8, justifyContent: 'center' }}>
+              <div className="row-wrap" style={{ gap: 8, justifyContent: "center" }}>
                 <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
                   <Icon name="plus" size={15} /> Add First Supervisee
                 </button>
@@ -891,8 +953,12 @@ export default function ThesisHub() {
           </Empty>
         ) : (
           <div className="thesis-studio-shell">
-            {/* Left: Editorial Supervisee Directory */}
-            <div className="stack-sm">
+            {/* Left: Sticky Curatorial Supervisee Directory */}
+            <aside className="thesis-directory-rail">
+              <div className="thesis-directory-header">
+                <span>Supervisee Directory</span>
+                <span className="mono">{filteredProjects.length} shown</span>
+              </div>
               {filteredProjects.length === 0 ? (
                 <div className="card small muted" style={{ padding: 18 }}>No supervisees match the current filter.</div>
               ) : (
@@ -902,39 +968,51 @@ export default function ThesisHub() {
                   const pMembers = getProjectMembersList(p, membersByProj);
                   const isGrp = Boolean(p.is_group || pMembers.length > 1);
                   const sched = schedulesByProj[p.id];
+                  const dispName = formatProjectDisplayLabel(p, pMembers);
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      className={`thesis-list-item stack-xs ${selected ? 'is-selected' : ''}`}
+                      className={`thesis-list-item ${selected ? "is-selected" : ""}`}
                       onClick={() => selectProject(p.id)}
                     >
-                      <div className="between" style={{ gap: 8, width: '100%' }}>
-                        <strong className="small" style={{ color: 'var(--text)' }}>{formatProjectDisplayLabel(p, pMembers)}</strong>
-                        <span className="mono tiny" style={{ color: 'var(--teal-700)', fontWeight: 700 }}>
-                          {p.degree_level}{isGrp ? ` · ${pMembers.length}` : ''}
-                        </span>
+                      <div className="row" style={{ gap: 11, alignItems: "center", width: "100%" }}>
+                        <ThesisMonogramAvatar name={dispName} members={pMembers} isGroup={isGrp} size={36} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="between" style={{ gap: 6 }}>
+                            <strong className="small" style={{ color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {dispName}
+                            </strong>
+                            <span className="mono tiny" style={{ color: "var(--teal-700)", fontWeight: 700, flexShrink: 0 }}>
+                              {p.degree_level}
+                            </span>
+                          </div>
+                          <div className="mono tiny muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {isGrp
+                              ? `${pMembers.length} members · ${pMembers.map((m) => m.student_index_no).slice(0, 2).join(", ")}${pMembers.length > 2 ? ` +${pMembers.length - 2}` : ""}`
+                              : p.student_index_no}
+                          </div>
+                        </div>
                       </div>
-                      <div className="mono tiny muted">
-                        {isGrp
-                          ? pMembers.map((m) => m.student_index_no).slice(0, 3).join(', ') + (pMembers.length > 3 ? ` +${pMembers.length - 3}` : '')
-                          : p.student_index_no}
-                        {p.academic_year ? ` · ${p.academic_year}` : ''}
-                      </div>
-                      <div className="tiny" style={{ color: 'var(--text)', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+
+                      <div className="tiny" style={{ color: "var(--text-2)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                         {p.title}
                       </div>
-                      <Bar value={h.progressPct || 0} color={h.progressPct >= 95 ? '#0f766e' : 'var(--teal)'} />
-                      <div className="between tiny" style={{ gap: 6, flexWrap: 'wrap', width: '100%' }}>
-                        <span className="muted mono">{h.approvedCount || 0}/{h.totalMilestones || 0} approved</span>
+
+                      <div className="thesis-mini-track">
+                        <div className="thesis-mini-fill" style={{ width: `${h.progressPct || 0}%` }} />
+                      </div>
+
+                      <div className="between tiny" style={{ gap: 6, flexWrap: "wrap", width: "100%" }}>
+                        <span className="muted mono">{h.approvedCount || 0}/{h.totalMilestones || 0} cleared · {h.progressPct || 0}%</span>
                         {h.pendingReviewCount > 0 ? (
-                          <span className="mono" style={{ fontWeight: 700, color: h.slaLevel === 'overdue' ? 'var(--red)' : '#b45309' }}>
-                            ● {h.pendingReviewCount} to review{h.oldestPendingDays !== null ? ` (${h.oldestPendingDays}d)` : ''}
+                          <span className="mono" style={{ fontWeight: 700, color: h.slaLevel === "overdue" ? "var(--red)" : "#b45309" }}>
+                            {h.pendingReviewCount} to review{h.oldestPendingDays !== null ? ` (${h.oldestPendingDays}d)` : ""}
                           </span>
                         ) : h.isSilentRisk ? (
-                          <span className="mono" style={{ fontWeight: 700, color: 'var(--red)' }}>▲ Silent {h.inactiveDays}d</span>
+                          <span className="mono" style={{ fontWeight: 700, color: "var(--red)" }}>Silent {h.inactiveDays}d</span>
                         ) : sched ? (
-                          <span className="mono" style={{ color: 'var(--teal-700)', fontWeight: 600 }}>Viva {fmtDate(sched.defence_date)}</span>
+                          <span className="mono" style={{ color: "var(--teal-700)", fontWeight: 600 }}>Viva {fmtDate(sched.defence_date)}</span>
                         ) : (
                           <span className="muted">{relative(p.updated_at)}</span>
                         )}
@@ -943,92 +1021,113 @@ export default function ThesisHub() {
                   );
                 })
               )}
-            </div>
+            </aside>
 
-            {/* Right: Selected Supervisee Editorial Workstation */}
+            {/* Right: Active Monograph Editorial Workstation */}
             {activeProject && (
-              <div className="card stack" style={{ padding: 22 }}>
-                <div className="thesis-exec-header">
-                  <div className="row" style={{ gap: 16, alignItems: 'flex-start', flex: 1, minWidth: 260 }}>
-                    <svg width="62" height="62" viewBox="0 0 62 62" style={{ flexShrink: 0 }} aria-hidden="true">
-                      <circle cx="31" cy="31" r="25" fill="none" stroke="var(--line)" strokeWidth="5" />
-                      <circle
-                        cx="31"
-                        cy="31"
-                        r="25"
-                        fill="none"
-                        stroke="var(--teal-700)"
-                        strokeWidth="5"
-                        strokeLinecap="round"
-                        strokeDasharray={2 * Math.PI * 25}
-                        strokeDashoffset={(2 * Math.PI * 25) * (1 - (activeHealth.progressPct || 0) / 100)}
-                        transform="rotate(-90 31 31)"
-                      />
-                      <text x="31" y="35" textAnchor="middle" fontSize="13" fontWeight="700" fontFamily="var(--mono)" fill="var(--text)">
-                        {activeHealth.progressPct || 0}%
-                      </text>
-                    </svg>
-                    <div className="stack-xs" style={{ gap: 4, minWidth: 0 }}>
-                      <div className="thesis-meta-row">
-                        <strong className="mono" style={{ color: 'var(--teal-700)' }}>{activeProject.degree_level}</strong>
-                        {activeIsGroup ? (
-                          <span>· Research Group ({activeMembers.length} members)</span>
-                        ) : (
-                          <span className="mono">· {activeProject.student_index_no}</span>
-                        )}
-                        <span>· {ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</span>
-                        {!activeIsGroup && !activeProject.student_id && (
-                          <span style={{ color: '#b45309', fontWeight: 600 }}>· Account Pending</span>
-                        )}
-                      </div>
-                      <h2 style={{ margin: 0, fontSize: 19, letterSpacing: '-0.02em' }}>{activeDisplayLabel}</h2>
-                      <div className="small" style={{ fontWeight: 500, color: 'var(--text)', lineHeight: 1.4 }}>{activeProject.title}</div>
-                      <div className="tiny muted">
-                        {activeProject.programme || 'PSCM'} · {activeHealth.approvedCount || 0}/{activeHealth.totalMilestones || 0} chapters approved
-                        {activeSchedule
-                          ? ` · Viva: ${fmtDate(activeSchedule.defence_date)} (${String(activeSchedule.start_time || '').slice(0, 5)})${activeSchedule.venue ? ` @ ${activeSchedule.venue}` : ''}`
-                          : activeProject.target_defence_date
-                            ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}`
-                            : ''}
-                      </div>
-                      {activeIsGroup && (
-                        <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.55 }}>
-                          <strong>Members:</strong>{' '}
-                          {activeMembers.map((m, idx) => (
-                            <span key={m.id || m.student_index_no}>
-                              {idx > 0 ? ' · ' : ''}
-                              <span style={{ color: m.student_id ? 'var(--text)' : '#b45309' }}>
-                                {m.student_name} (<span className="mono">{m.student_index_no}</span>){m.is_leader ? ' ★' : ''}{m.student_id ? '' : ' [Pending]'}
-                              </span>
-                            </span>
-                          ))}
+              <section className="thesis-monograph-card">
+                <div className="thesis-monograph-cover">
+                  <div className="thesis-exec-header">
+                    <div className="row" style={{ gap: 18, alignItems: "flex-start", flex: 1, minWidth: 260 }}>
+                      <ThesisProgressRing pct={activeHealth.progressPct || 0} size={74} label="cleared" />
+                      <div className="stack-xs" style={{ gap: 6, minWidth: 0, flex: 1 }}>
+                        <div className="thesis-meta-row">
+                          <strong className="mono" style={{ color: "var(--teal-700)" }}>{activeProject.degree_level}</strong>
+                          <span aria-hidden="true">·</span>
+                          <span>{activeProject.programme || "Procurement & Supply Chain"}</span>
+                          {activeProject.academic_year && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="mono">{activeProject.academic_year}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>Ethics: <strong>{ETHICS_STATUS_META[activeProject.ethics_status]?.label || activeProject.ethics_status}</strong></span>
+                          {!activeIsGroup && !activeProject.student_id && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span style={{ color: "#b45309", fontWeight: 600 }}>Account Pending</span>
+                            </>
+                          )}
                         </div>
-                      )}
+                        <h2 className="thesis-serif" style={{ fontSize: 23, lineHeight: 1.25, color: "var(--text)" }}>
+                          {activeProject.title}
+                        </h2>
+                        <div className="small muted">
+                          <strong style={{ color: "var(--text)" }}>{activeDisplayLabel}</strong>
+                          {!activeIsGroup && activeProject.student_index_no ? <> (<span className="mono">{activeProject.student_index_no}</span>)</> : null}
+                          {" · "}
+                          {activeHealth.approvedCount || 0} of {activeHealth.totalMilestones || 0} milestones approved
+                          {activeProject.target_defence_date ? ` · Target Defence: ${fmtDate(activeProject.target_defence_date)}` : ""}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="row-wrap" style={{ gap: 8 }}>
+                      <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
+                        <Icon name="calendar" size={14} /> {activeSchedule ? "Edit Viva" : "Schedule Viva"}
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
+                        <Icon name="award" size={14} /> Score Sheet
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={() => setExaminerOpen(true)} title="Generate a zero-account External Examiner magic link">
+                        <Icon name="shield" size={14} /> External Examiner
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={exportAuditDossierPdf}>
+                        <Icon name="printer" size={14} /> Dossier PDF
+                      </button>
                     </div>
                   </div>
-                  <div className="row-wrap" style={{ gap: 8 }}>
-                    <button type="button" className="btn btn-sm" onClick={() => setDefenceOpen(true)}>
-                      <Icon name="calendar" size={14} /> {activeSchedule ? 'Edit Viva' : 'Schedule Viva'}
-                    </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setScoreSheetOpen(true)}>
-                      <Icon name="award" size={14} /> Score Sheet
-                    </button>
-                    <button type="button" className="btn btn-sm" onClick={exportAuditDossierPdf}>
-                      <Icon name="printer" size={14} /> Dossier PDF
-                    </button>
-                  </div>
+
+                  {activeIsGroup && activeMembers.length > 0 && (
+                    <div className="thesis-team-strip">
+                      <span className="tiny muted" style={{ fontWeight: 600 }}>Research Group:</span>
+                      {activeMembers.map((m) => (
+                        <div key={m.id || m.student_index_no} className="thesis-team-member">
+                          <ThesisMonogramAvatar name={m.student_name} size={26} />
+                          <div>
+                            <span style={{ fontWeight: 600 }}>{m.student_name}</span>
+                            <span className="mono tiny muted"> · {m.student_index_no}{m.is_leader ? " · Lead" : ""}{m.student_id ? "" : " · Pending"}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {activeSchedule && (
+                    <ThesisVivaBanner schedule={activeSchedule} onEdit={() => setDefenceOpen(true)} />
+                  )}
+
+                  <ThesisChapterJourney
+                    milestones={activeMilestones}
+                    onSelectStage={(m) => {
+                      setDetailTab("chapters");
+                      setTimeout(() => {
+                        document.getElementById(`hub-stage-${m.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 40);
+                    }}
+                  />
                 </div>
 
-                <Tabs
-                  value={detailTab}
-                  onChange={setDetailTab}
-                  tabs={[
-                    { id: 'chapters', label: `Chapters & Reviews (${activeSubs.length})` },
-                    { id: 'messages', label: `Messages (${activeMessages.length})` },
-                    { id: 'meetings', label: `Meeting Log (${activeMeetings.length})` },
-                    { id: 'rubric', label: 'Rubric, Members & Scores' },
-                  ]}
-                />
+                <div className="thesis-monograph-body">
+                  <ThesisEditorialTabs
+                    value={detailTab}
+                    onChange={setDetailTab}
+                    tabs={[
+                      { id: "chapters", label: "Chapters & Manuscript", count: activeSubs.length },
+                      { id: "tasks", label: "Task Board" },
+                      { id: "messages", label: "Messages", count: activeMessages.length },
+                      { id: "meetings", label: "Meeting Log", count: activeMeetings.length },
+                      { id: "rubric", label: "Rubric, Team & Scores" },
+                    ]}
+                  />
+
+                                {/* TAB: SHARED KANBAN TASK BOARD */}
+                {detailTab === 'tasks' && (
+                  <Suspense fallback={<Loading label="Loading research task board…" />}>
+                    <ThesisKanbanPanel project={activeProject} members={activeMembers} currentUserId={session?.user?.id} />
+                  </Suspense>
+                )}
 
                 {/* TAB 1: CHAPTERS & SUBMISSIONS — Editorial Milestone Rail */}
                 {detailTab === 'chapters' && (
@@ -1036,16 +1135,21 @@ export default function ThesisHub() {
                     {activeMilestones.map((m, idx) => {
                       const mSubs = activeSubs.filter((s) => s.milestone_id === m.id);
                       const st = MILESTONE_STATUS_META[m.status] || MILESTONE_STATUS_META.not_started;
+                      const nodeCls = thesisStageNodeState(m.status);
                       const isDone = m.status === 'approved';
-                      const isActive = m.status === 'submitted' || m.status === 'under_review' || m.status === 'revisions_requested';
                       return (
-                        <div key={m.id} className="thesis-stage-card stack-sm">
-                          <span className={`thesis-stage-node ${isDone ? 'is-done' : isActive ? 'is-active' : ''}`} aria-hidden="true" />
-                          <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                            <div className="thesis-meta-row">
-                              <span className="mono tiny muted">Stage {idx + 1}</span>
-                              <strong className="small" style={{ color: 'var(--text)' }}>{m.title}</strong>
-                              <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>· {st.label}</span>
+                        <div key={m.id} id={`hub-stage-${m.id}`} className="thesis-stage-card">
+                          <span className={`thesis-stage-node ${nodeCls}`} aria-hidden="true">
+                            {isDone ? <Icon name="check" size={13} /> : String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                            <div className="stack-xs" style={{ gap: 2 }}>
+                              <div className="thesis-meta-row">
+                                <span className="mono tiny">Stage {String(idx + 1).padStart(2, '0')}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="tiny mono" style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
+                              </div>
+                              <h3 className="thesis-stage-title">{m.title}</h3>
                             </div>
                             <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
                               {mSubs.length >= 2 && (
@@ -1072,7 +1176,7 @@ export default function ThesisHub() {
                           {mSubs.length === 0 ? (
                             <div className="tiny muted">No draft uploaded for this milestone yet.</div>
                           ) : (
-                            <div className="stack-sm">
+                            <div className="thesis-draft-list">
                               {mSubs.map((sub) => {
                                 const fileKind = detectThesisFileKind(sub.file_name, sub.mime_type);
                                 const anns = Array.isArray(sub.annotations) ? sub.annotations : [];
@@ -1082,12 +1186,12 @@ export default function ThesisHub() {
                                   feedback: sub.supervisor_feedback || '',
                                 };
                                 return (
-                                  <div key={sub.id} className="card stack-sm" style={{ padding: 12 }}>
+                                  <div key={sub.id} className="thesis-draft-row">
                                     <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
                                       <div className="row-wrap" style={{ gap: 8 }}>
                                         <span className="badge badge-blue mono">v{sub.version_no}</span>
                                         <strong className="small">{sub.file_name}</strong>
-                                        <span className="tiny muted">{sub.uploaded_by_name ? `by ${sub.uploaded_by_name} · ` : ''}{fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}</span>
+                                        <span className="tiny muted">{sub.uploaded_by_name ? `by ${sub.uploaded_by_name} · ` : ''}{fmtBytes(sub.file_size)} · {fmtDateTime(sub.submitted_at)}{sub.ai_declaration?.label ? ` · AI Disclosure: ${sub.ai_declaration.label}` : ''}</span>
                                       </div>
                                       <div className="row-wrap" style={{ gap: 6 }}>
                                         {(fileKind === 'pdf' || fileKind === 'docx') && (
@@ -1694,7 +1798,8 @@ export default function ThesisHub() {
                     </div>
                   );
                 })()}
-              </div>
+                </div>
+              </section>
             )}
           </div>
         )}
@@ -1950,8 +2055,11 @@ export default function ThesisHub() {
         <Modal title="Thesis & World-Class Suite Database SQL" wide onClose={() => setSqlModalOpen(false)}>
           <div className="stack-sm">
             <div className="row-wrap" style={{ gap: 8 }}>
+              <button type="button" className={`btn btn-sm ${sqlTab === 'nextgen11' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('nextgen11')}>
+                Next-Gen 11 SQL (Latest)
+              </button>
               <button type="button" className={`btn btn-sm ${sqlTab === 'worldclass' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('worldclass')}>
-                World-Class Suite SQL (New)
+                World-Class Suite SQL
               </button>
               <button type="button" className={`btn btn-sm ${sqlTab === 'group' ? 'btn-primary' : ''}`} onClick={() => setSqlTab('group')}>
                 Group Thesis & Score Sheet SQL
@@ -1963,7 +2071,7 @@ export default function ThesisHub() {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => {
-                  const sql = sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL;
+                  const sql = sqlTab === 'nextgen11' ? NEXTGEN_11_SQL : sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL;
                   navigator.clipboard?.writeText(sql);
                   toast('Copied SQL to clipboard!');
                 }}
@@ -1974,8 +2082,8 @@ export default function ThesisHub() {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => downloadText(
-                  sqlTab === 'worldclass' ? 'worldclass-suite.sql' : sqlTab === 'group' ? 'thesis-groups-scoresheet.sql' : 'thesis-portal.sql',
-                  sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL,
+                  sqlTab === 'nextgen11' ? 'nextgen-11-suite.sql' : sqlTab === 'worldclass' ? 'worldclass-suite.sql' : sqlTab === 'group' ? 'thesis-groups-scoresheet.sql' : 'thesis-portal.sql',
+                  sqlTab === 'nextgen11' ? NEXTGEN_11_SQL : sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL,
                   'application/sql',
                 )}
               >
@@ -1983,10 +2091,42 @@ export default function ThesisHub() {
               </button>
             </div>
             <pre className="mono tiny" style={{ maxHeight: 360, overflow: 'auto', padding: 12, background: 'var(--surface-2)', borderRadius: 8 }}>
-              {sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL}
+              {sqlTab === 'nextgen11' ? NEXTGEN_11_SQL : sqlTab === 'worldclass' ? WORLDCLASS_SUITE_SQL : sqlTab === 'group' ? THESIS_GROUP_SQL : THESIS_PORTAL_SQL}
             </pre>
           </div>
         </Modal>
+      )}
+
+      {examinerOpen && activeProject && (
+        <Suspense fallback={<Loading label="Opening External Examiner portal…" />}>
+          <ExternalExaminerModal
+            project={activeProject}
+            submissions={activeSubs}
+            onClose={() => setExaminerOpen(false)}
+          />
+        </Suspense>
+      )}
+      {consultOpen && (
+        <Suspense fallback={<Loading label="Opening Consultation Booker…" />}>
+          <ConsultationBookerModal
+            isLecturer
+            profile={{ id: session?.user?.id, full_name: profile?.full_name || 'Supervisor' }}
+            projects={projects}
+            activeProject={activeProject}
+            onMeetingLogged={loadAll}
+            onClose={() => setConsultOpen(false)}
+          />
+        </Suspense>
+      )}
+      {archiveOpen && (
+        <Suspense fallback={<Loading label="Opening Research Archive…" />}>
+          <ThesisArchiveModal
+            isLecturer
+            activeProject={activeProject}
+            onArchiveUpdated={loadAll}
+            onClose={() => setArchiveOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Confirm Delete */}

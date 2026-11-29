@@ -28,6 +28,8 @@ import AssignmentTopicsModal from '../../components/AssignmentTopicsModal.jsx';
 import { compareArchiveTexts, compareSubmissionTexts, extractAssignmentTexts } from '../../lib/similarity.js';
 
 const SecureSlideViewer = lazy(() => import('../../components/SecureSlideViewer.jsx'));
+const DebriefWallModal = lazy(() => import('../../components/DebriefWallModal.jsx'));
+import { recalculateRetroactiveRubricMarks } from '../../lib/nextGenCourseEngine.js';
 
 async function allSubmissions(assignmentId) {
   let all = [];
@@ -137,6 +139,10 @@ export default function AssignmentMarking() {
   const [resetTarget, setResetTarget] = useState(null);
   const [resetReason, setResetReason] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
+  const [showDebriefWall, setShowDebriefWall] = useState(false);
+  const [showRubricSync, setShowRubricSync] = useState(false);
+  const [rubricDraft, setRubricDraft] = useState([]);
+  const [syncingRubric, setSyncingRubric] = useState(false);
   const isExaminer = data?.staffRole === 'external_examiner';
   const isPureTA = isTA && data?.staffRole !== 'co_lecturer' && !isExaminer;
   const restrictedEdit = isPureTA || isExaminer;
@@ -414,6 +420,22 @@ export default function AssignmentMarking() {
       <Topbar title={a.title} sub={`${a.courses.code} · ${a.due_at ? `due ${fmtFull(a.due_at)}` : 'no deadline'} · ${fmtNumber(a.max_marks)} marks`}>
         <Link to={`/teach/course/${a.course_id}?tab=assignments`} className="btn"><Icon name="chevronLeft" /> Assignments</Link>
         {isExaminer && <span className="badge badge-plum">External Examiner · Read-Only</span>}
+        <button type="button" className="btn" onClick={() => setShowDebriefWall(true)} title="Live Lecture Debrief Wall & Interactive Class Scatterplot">
+          <Icon name="chart" size={15} /> Debrief Wall
+        </button>
+        {!restrictedEdit && assignMeta.rubric?.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setRubricDraft(assignMeta.rubric.map((c) => ({ ...c })));
+              setShowRubricSync(true);
+            }}
+            title="Adjust rubric criterion weights and retroactively re-sync all already-marked scripts"
+          >
+            <Icon name="refresh" size={15} /> Sync Rubric
+          </button>
+        )}
         {!restrictedEdit && <button type="button" className="btn" onClick={() => setEditing(true)}><Icon name="edit" /> Edit</button>}
         {!restrictedEdit && (
           <button type="button" className={`btn ${a.results_released ? '' : 'btn-primary'}`} onClick={toggleRelease} disabled={busy}>
@@ -968,6 +990,90 @@ export default function AssignmentMarking() {
       )}
 
       {editing && <AssignmentForm course={{ id: a.course_id, code: a.courses?.code }} a={a} onClose={() => setEditing(false)} onSaved={reload} />}
+      {showDebriefWall && (
+        <Suspense fallback={<Loading label="Opening Live Lecture Debrief Wall…" />}>
+          <DebriefWallModal
+            assignment={a}
+            submissions={(data.rows || []).filter((r) => r.sub).map((r) => r.sub)}
+            onClose={() => setShowDebriefWall(false)}
+          />
+        </Suspense>
+      )}
+      {showRubricSync && (() => {
+        const subsList = (data.rows || []).filter((r) => r.sub).map((r) => r.sub);
+        const preview = recalculateRetroactiveRubricMarks(subsList, assignMeta.rubric || [], rubricDraft, Number(a.max_marks) || 100);
+        const changed = preview.filter((u) => Math.abs((u.newMarks || 0) - (u.oldMarks || 0)) > 0.01);
+        const draftTotal = rubricDraft.reduce((acc, c) => acc + (Number(c.maxMarks ?? c.max) || 0), 0);
+        return (
+          <Modal
+            open
+            onClose={() => setShowRubricSync(false)}
+            title="Retroactive Rubric Sync"
+            subtitle="Edit criterion weights below and proportionally update all previously marked scripts in one click"
+            width={680}
+          >
+            <div className="stack">
+              <div className="stack-sm">
+                {rubricDraft.map((c, idx) => (
+                  <div key={c.id || idx} className="between" style={{ gap: 10, padding: "8px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--line)" }}>
+                    <span className="small" style={{ fontWeight: 600, flex: 1 }}>{c.title}</span>
+                    <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                      <span className="tiny muted">Max marks:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        step="0.5"
+                        className="input"
+                        style={{ width: 84, textAlign: "right" }}
+                        value={c.maxMarks ?? c.max ?? 0}
+                        onChange={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          setRubricDraft((prev) => prev.map((item, i) => (i === idx ? { ...item, maxMarks: v, max: v } : item)));
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="between small" style={{ padding: "10px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--line)" }}>
+                <span>New rubric sum: <strong className="mono">{draftTotal}</strong> (Assignment max: {fmtNumber(a.max_marks)})</span>
+                <span><strong>{changed.length}</strong> marked submission{changed.length === 1 ? "" : "s"} will update</span>
+              </div>
+              <div className="row-wrap" style={{ justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setShowRubricSync(false)}>Cancel</button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={syncingRubric}
+                  onClick={async () => {
+                    setSyncingRubric(true);
+                    try {
+                      const packed = serializeAssignmentMeta(assignMeta.text || "", { ...assignMeta, rubric: rubricDraft });
+                      await run(supabase.from("assignments").update({ instructions: packed }).eq("id", a.id));
+                      for (const u of changed) {
+                        await supabase
+                          .from("submissions")
+                          .update({ marks: u.newMarks, rubric_scores: u.nextRubricScores })
+                          .eq("id", u.submissionId);
+                      }
+                      toast(`Rubric saved and ${changed.length} submission(s) retroactively re-synced.`);
+                      setShowRubricSync(false);
+                      reload();
+                    } catch (err) {
+                      toast(err?.message || "Could not sync rubric.", "error");
+                    } finally {
+                      setSyncingRubric(false);
+                    }
+                  }}
+                >
+                  <Icon name="refresh" size={14} /> {syncingRubric ? "Syncing…" : `Save & Sync ${changed.length} Script(s)`}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
       {previewingDoc && (
         <Suspense fallback={<div className="secure-reader-backdrop" style={{ alignItems: 'center', justifyContent: 'center' }}><div className="spinner" /></div>}>
           <SecureSlideViewer
