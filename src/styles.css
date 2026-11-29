@@ -147,7 +147,7 @@ button { font: inherit; }
 }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 ::selection { background: rgba(62, 92, 118, 0.16); color: inherit; }
-html.dark ::selection { background: rgba(45, 212, 191, 0.24); }
+html.dark ::selection { background: rgba(156, 181, 209, 0.24); }
 .sidebar, .modal-body, .table-wrap { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.35) transparent; }
 
 /* ---------- layout ---------- */
@@ -187,7 +187,7 @@ html.dark ::selection { background: rgba(45, 212, 191, 0.24); }
   bottom: 8px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: #2dd4bf;
+  background: #9CB5D1;
 }
 .nav-section {
   font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
@@ -1576,15 +1576,15 @@ html.dark .qnav button.done { color: #1C090F; }
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #2dd4bf;
+  background: #9CB5D1;
   display: inline-block;
-  box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.65);
+  box-shadow: 0 0 0 0 rgba(156, 181, 209, 0.65);
   animation: pulseRing 2s infinite;
 }
 @keyframes pulseRing {
-  0% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.65); }
-  70% { box-shadow: 0 0 0 7px rgba(45, 212, 191, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(156, 181, 209, 0.65); }
+  70% { box-shadow: 0 0 0 7px rgba(156, 181, 209, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(156, 181, 209, 0); }
 }
 .live-strip {
   display: flex;
@@ -1605,7 +1605,7 @@ html.dark .qnav button.done { color: #1C090F; }
 }
 html.dark .live-pill-card {
   background: rgba(62, 92, 118, 0.14);
-  border-color: rgba(45, 212, 191, 0.28);
+  border-color: rgba(156, 181, 209, 0.28);
 }
 .queue-kind {
   font-size: 10.5px;
@@ -1741,7 +1741,7 @@ html.dark .live-pill-card {
 
 html.dark .notif-item.unread {
   background: rgba(62, 92, 118, 0.16);
-  border-color: rgba(45, 212, 191, 0.28);
+  border-color: rgba(156, 181, 209, 0.28);
 }
 
 .pdf-annotator-modal {
@@ -3718,4 +3718,156 @@ table.table {
   .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ============================================================================
+   GRAPHITE & STEEL — FINAL EXECUTIVE POLISH LAYER
+   Slim Graphite scrollbars, crisp focus rings, tabular figures & print sheets
+   ============================================================================ */
+
+/* ---------- Refined Focus Accessibility Rings ---------- */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.sidebar :where(button, a):focus-visible {
+  outline-color: #9CB5D1;
+}
+
+/* ---------- Strict Tabular Numerals Across Academic Data ---------- */
+.stat .v,
+.kpi-val,
+.exec-kpi-value,
+.thesis-metric-val,
+.table td,
+.badge,
+.tab-count,
+.mono,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Subtle Micro-Elevation on Interactive Cards ---------- */
+.stat,
+.kpi-card,
+.exec-kpi-card {
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.stat:hover,
+.kpi-card:hover,
+.exec-kpi-card:hover {
+  border-color: var(--teal-200);
+  box-shadow: var(--shadow-hover);
+}
+
+/* ---------- Slim Custom Scrollbars (Body, Tables & Dark Sidebar) ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 113, 130, 0.38) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(100, 113, 130, 0.34);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(62, 92, 118, 0.56);
+}
+
+.sidebar {
+  scrollbar-color: rgba(156, 181, 209, 0.25) transparent;
+}
+
+.sidebar::-webkit-scrollbar-thumb {
+  background: rgba(156, 181, 209, 0.22);
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 181, 209, 0.42);
+}
+
+html.dark * {
+  scrollbar-color: rgba(142, 156, 176, 0.3) transparent;
+}
+
+html.dark *::-webkit-scrollbar-thumb {
+  background: rgba(142, 156, 176, 0.26);
+}
+
+/* ---------- Executive Print Stylesheet (Gradebooks, Rosters, Thesis Reports) ---------- */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #FFFFFF !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sidebar,
+  .topbar,
+  .mobile-bar,
+  .mobile-bottom-nav,
+  .tabs,
+  .band-tabs,
+  .toast,
+  .scrim,
+  .sidebar-search-btn,
+  .btn,
+  .icon-btn {
+    display: none !important;
+  }
+
+  .shell,
+  .app-shell,
+  .main {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .card,
+  .card-soft,
+  .table-wrap,
+  .stat {
+    background: #FFFFFF !important;
+    border: 1px solid #D1D5DB !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .table th {
+    background: #F3F4F6 !important;
+    color: #111827 !important;
+    border-bottom: 1.5px solid #9CA3AF !important;
+  }
+
+  .table td {
+    color: #111827 !important;
+    border-top: 1px solid #E5E7EB !important;
+  }
+
+  h1, h2, h3, h4, p, td, th, span, strong {
+    color: #111827 !important;
+  }
 }
