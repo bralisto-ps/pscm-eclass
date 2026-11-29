@@ -528,7 +528,7 @@ export default function Dashboard() {
                         </span>
                       </div>
                     </div>
-                    <span className="tiny" style={{ color: hoveredDay ? '#fcd34d' : '#5eead4', fontFamily: 'var(--mono)', textAlign: 'right' }}>
+                    <span className="tiny" style={{ color: hoveredDay ? '#fcd34d' : '#B8CDE3', fontFamily: 'var(--mono)', textAlign: 'right' }}>
                       {hoveredDay
                         ? `${hoveredDay.full}: ${hoveredDay.attempts} quiz · ${hoveredDay.submissions} sub`
                         : 'Last 7 days'}
@@ -559,7 +559,7 @@ export default function Dashboard() {
                   <div className="between tiny" style={{ color: 'rgba(203, 213, 225, 0.8)', paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                     <span className="row" style={{ gap: 10 }}>
                       <span className="row" style={{ gap: 5 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: 2, background: '#2dd4bf', display: 'inline-block' }} /> Quizzes
+                        <span style={{ width: 8, height: 8, borderRadius: 2, background: '#738CAB', display: 'inline-block' }} /> Quizzes
                       </span>
                       <span className="row" style={{ gap: 5 }}>
                         <span style={{ width: 8, height: 8, borderRadius: 2, background: '#fbbf24', display: 'inline-block' }} /> Assignments

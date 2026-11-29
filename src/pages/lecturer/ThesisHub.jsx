@@ -858,7 +858,7 @@ export default function ThesisHub() {
               onClick={() => setFilterMode(filterMode === "pending" ? "all" : "pending")}
             >
               <span className="thesis-metric-label">Awaiting Review</span>
-              <strong className="thesis-metric-val" style={{ color: cohort.pendingReviews > 0 ? "#fcd34d" : "#5eead4" }}>
+              <strong className="thesis-metric-val" style={{ color: cohort.pendingReviews > 0 ? "#fcd34d" : "#B8CDE3" }}>
                 {cohort.pendingReviews}
               </strong>
               <span className="thesis-metric-hint">{cohort.pendingReviews ? "Click to filter queue" : "Queue cleared"}</span>
@@ -885,7 +885,7 @@ export default function ThesisHub() {
               onClick={() => setFilterMode(filterMode === "defence" ? "all" : "defence")}
             >
               <span className="thesis-metric-label">Defence Ready</span>
-              <strong className="thesis-metric-val" style={{ color: "#5eead4" }}>{cohort.defenceReady}</strong>
+              <strong className="thesis-metric-val" style={{ color: "#B8CDE3" }}>{cohort.defenceReady}</strong>
               <span className="thesis-metric-hint">Completed or ≥95% cleared</span>
             </button>
           </div>
