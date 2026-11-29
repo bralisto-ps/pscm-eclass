@@ -59,6 +59,7 @@ export default function Login({ mode }) {
     <div className="auth">
       <aside className="auth-side">
         
+        <div className="auth-grid-bg" aria-hidden="true" />
         <div className="brand" style={{ padding: 0 }}>
           <BrandMark size={40} />
           <div>
@@ -69,6 +70,7 @@ export default function Login({ mode }) {
 
         <div className="stack">
           <div>
+            <div className="auth-eyebrow">Procurement &amp; Supply Chain Management</div>
             <h2>Virtual Classroom for Procurement and Supply Chain Management</h2>
             <p>Course Coordinator: <strong style={{ color: '#fff', fontWeight: 600 }}>{brand.coordinator}</strong></p>
           </div>
