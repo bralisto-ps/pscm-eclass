@@ -212,7 +212,7 @@ export default function SecureSlideViewer({ material, bucket = 'materials', wate
     >
       <header className="secure-reader-bar">
         <div className="row" style={{ minWidth: 0, gap: 10 }}>
-          <Icon name="lock" size={16} style={{ color: '#5eead4', flexShrink: 0 }} />
+          <Icon name="lock" size={16} style={{ color: '#9CB5D1', flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {material.title}
@@ -278,7 +278,7 @@ export default function SecureSlideViewer({ material, bucket = 'materials', wate
             <button
               type="button"
               className="btn btn-sm"
-              style={{ background: '#0d9488', color: '#fff', borderColor: '#0d9488' }}
+              style={{ background: '#3E5C76', color: '#fff', borderColor: '#3E5C76' }}
               onClick={() => {
                 setAskErr('');
                 setAskOpen(true);
@@ -331,7 +331,7 @@ export default function SecureSlideViewer({ material, bucket = 'materials', wate
             value={page}
             onChange={(e) => setPage(Number(e.target.value))}
             aria-label="Slide scrubber"
-            style={{ flex: 1, maxWidth: 340, accentColor: '#2dd4bf' }}
+            style={{ flex: 1, maxWidth: 340, accentColor: '#738CAB' }}
           />
           <button
             type="button"
