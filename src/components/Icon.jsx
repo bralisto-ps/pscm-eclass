@@ -461,13 +461,13 @@ export function BrandMark({ size = 36 }) {
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#92223E" />
-          <stop offset="60%" stopColor="#6E172E" />
-          <stop offset="100%" stopColor="#3C0B18" />
+          <stop offset="0%" stopColor="#3E5C76" />
+          <stop offset="60%" stopColor="#26384A" />
+          <stop offset="100%" stopColor="#1C2028" />
         </linearGradient>
         <linearGradient id={brassId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#EED089" />
-          <stop offset="100%" stopColor="#B38A3C" />
+          <stop offset="0%" stopColor="#B8CDE3" />
+          <stop offset="100%" stopColor="#738CAB" />
         </linearGradient>
       </defs>
       <rect width="64" height="64" rx="15" fill={`url(#${gradId})`} />
@@ -485,12 +485,12 @@ export function BrandMark({ size = 36 }) {
       {/* Architectural serif-inspired P monogram */}
       <path
         d="M19.5 45V19h11.2c5.6 0 9.1 3.2 9.1 8.1 0 5-3.5 8.2-9.1 8.2H25V45h-5.5zm5.5-14h5.3c2.5 0 4-1.4 4-3.9 0-2.4-1.5-3.8-4-3.8H25V31z"
-        fill="#FAF8F5"
+        fill="#F2F4F5"
       />
-      {/* Maritime compass-route brass accent */}
+      {/* Maritime compass-route steel accent */}
       <path d="M44.5 21v12.5" stroke={`url(#${brassId})`} strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
       <circle cx="44.5" cy="40.5" r="4.3" fill={`url(#${brassId})`} />
-      <circle cx="44.5" cy="40.5" r="1.5" fill="#3C0B18" />
+      <circle cx="44.5" cy="40.5" r="1.5" fill="#1C2028" />
     </svg>
   );
 }
