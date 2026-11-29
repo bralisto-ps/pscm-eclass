@@ -87,11 +87,10 @@ export function fillVars(text, vars) {
 
 // Course colours — all dark enough for white text on top.
 export const COURSE_COLORS = [
-  '#0E6B63', '#0F766E', '#276749', '#3F6212', '#4D7C0F', '#166534',
-  '#1E40AF', '#2A4F8F', '#1D4ED8', '#0369A1', '#155E75', '#3730A3',
-  '#6B3B6E', '#7E22CE', '#86198F', '#9D174D', '#BE123C', '#8A2A18',
-  '#9A5B0B', '#B45309', '#A16207', '#7C2D12', '#57534E', '#3F5563',
-  '#334155', '#1F2937', '#14532D', '#4A044E',
+  '#3E5C76', '#1C2028', '#233B54', '#2B4C65', '#1E5646', '#4A4F69',
+  '#5E4B3B', '#6E4B2A', '#4A355C', '#334155', '#2F4858', '#1F3A5F',
+  '#27564B', '#374151', '#57534E', '#3F5563', '#1E40AF', '#0369A1',
+  '#3730A3', '#6B3B6E', '#7C2D12', '#9A5B0B', '#276749', '#14532D',
 ];
 
 // Contrast of white text on a colour (WCAG). 4.5 or more is comfortable to read.
