@@ -12,7 +12,7 @@ function resolveTrackKey(lab) {
 }
 
 export const TRACK_VISUAL_PALETTE = {
-  negotiation: { accent: '#0f766e', soft: 'rgba(15, 118, 110, 0.11)', label: 'Negotiation Science' },
+  negotiation: { accent: '#3E5C76', soft: 'rgba(62, 92, 118, 0.12)', label: 'Negotiation Science' },
   psis: { accent: '#1d4ed8', soft: 'rgba(29, 78, 216, 0.10)', label: 'Procurement Systems' },
   tqm: { accent: '#b45309', soft: 'rgba(180, 83, 9, 0.10)', label: 'Quality & SPC' },
   scm: { accent: '#0369a1', soft: 'rgba(3, 105, 161, 0.10)', label: 'Inventory & WMS' },
