@@ -13,12 +13,23 @@ import { fmtFull, fmtNumber, relative } from '../../lib/format.js';
 
 const LabRunnerModal = lazy(() => import('./LabRunnerModal.jsx'));
 const LiveLabSessionModal = lazy(() => import('./LiveLabSessionModal.jsx'));
+const PreLabReadinessModal = lazy(() => import('../MasteryGatesModal.jsx').then((m) => ({ default: m.PreLabReadinessModal })));
+import { evaluateMasteryGate } from '../../lib/nextGenCourseEngine.js';
 
-export default function StudentCourseLabs({ course, assignments = [], previewOnly = false, reload }) {
+export default function StudentCourseLabs({ course, assignments = [], quizzes = [], previewOnly = false, reload }) {
   const { profile } = useAuth();
   const [activeLab, setActiveLab] = useState(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [liveJoinCode, setLiveJoinCode] = useState('');
+  const [readinessTarget, setReadinessTarget] = useState(null);
+  const readyStorageKey = `pscm_prelab_ready:${course?.id || "global"}`;
+  const [passedChecks, setPassedChecks] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(`pscm_prelab_ready:${course?.id || "global"}`) || "{}"); } catch { return {}; }
+  });
+  const masteryGates = useMemo(() => {
+    const meta = parseCourseMeta(course);
+    return meta?.course_info?.mastery_gates || {};
+  }, [course]);
 
   const openLabs = useMemo(() => {
     const meta = parseCourseMeta(course);
@@ -36,6 +47,8 @@ export default function StudentCourseLabs({ course, assignments = [], previewOnl
     let gradedMarked = 0;
     openLabs.forEach((cfg) => {
       const linked = cfg.linkedAssignmentId ? assignById.get(cfg.linkedAssignmentId) : null;
+          const gateCfg = masteryGates[cfg.labId];
+          const gateEval = !previewOnly && gateCfg?.enabled ? evaluateMasteryGate({ ...gateCfg, targetLabId: cfg.labId }, quizzes, passedChecks) : { unlocked: true };
       if (linked) {
         gradedTotal += 1;
         if (linked.submission) gradedSubmitted += 1;
@@ -253,10 +266,17 @@ export default function StudentCourseLabs({ course, assignments = [], previewOnl
 
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setActiveLab({ cfg, linked })}
+                  className={gateEval.unlocked ? "btn btn-primary btn-sm" : "btn btn-sm"}
+                  onClick={() => {
+                    if (!gateEval.unlocked) {
+                      setReadinessTarget({ cfg, linked, def, gateCfg, gateEval });
+                    } else {
+                      setActiveLab({ cfg, linked });
+                    }
+                  }}
                 >
-                  <Icon name="flask" size={14} /> {sub ? 'View Lab' : 'Open Lab'}
+                  <Icon name={gateEval.unlocked ? "flask" : "lock"} size={14} />
+                  {!gateEval.unlocked ? "Unlock Lab Check" : sub ? "View Lab" : "Open Lab"}
                 </button>
               </div>
             </article>
@@ -275,6 +295,25 @@ export default function StudentCourseLabs({ course, assignments = [], previewOnl
         </Suspense>
       )}
 
+      {readinessTarget && (
+        <Suspense fallback={<Loading label="Loading readiness check…" />}>
+          <PreLabReadinessModal
+            labTitle={readinessTarget.cfg.title || readinessTarget.def.title}
+            domainKey={readinessTarget.gateCfg?.domainKey || (String(readinessTarget.def.domain || "scm").toLowerCase())}
+            minPct={Number(readinessTarget.gateCfg?.minPct) || 60}
+            onPassed={() => {
+              const key = readinessTarget.gateCfg?.domainKey || String(readinessTarget.def.domain || "scm").toLowerCase();
+              const next = { ...passedChecks, [key]: true, [readinessTarget.cfg.labId]: true };
+              setPassedChecks(next);
+              try { localStorage.setItem(readyStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+              const launch = { cfg: readinessTarget.cfg, linked: readinessTarget.linked };
+              setReadinessTarget(null);
+              setActiveLab(launch);
+            }}
+            onClose={() => setReadinessTarget(null)}
+          />
+        </Suspense>
+      )}
       {activeLab && (
         <Suspense fallback={<Loading label="Opening interactive lab…" />}>
           <LabRunnerModal

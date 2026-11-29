@@ -43,6 +43,8 @@ const ScanItLab = lazy(() => import('./ScanItLab.jsx'));
 const TheMatchLab = lazy(() => import('./TheMatchLab.jsx'));
 const TheWhipLab = lazy(() => import('./TheWhipLab.jsx'));
 const ReqToOrderLab = lazy(() => import('./ReqToOrderLab.jsx'));
+const BoardroomTurnaroundLab = lazy(() => import('./BoardroomTurnaroundLab.jsx'));
+const NetworkDesignerLab = lazy(() => import('./NetworkDesignerLab.jsx'));
 const TheTenderLab = lazy(() => import('./TheTenderLab.jsx'));
 const InventoryWmsLab = lazy(() => import('./InventoryWmsLab.jsx'));
 const SpendAnalyticsLab = lazy(() => import('./SpendAnalyticsLab.jsx'));
@@ -1256,6 +1258,8 @@ export default function LabRunnerModal({
             {def.id === 'scm_landed_cost' && <LandedCostLab key={`landed_${syncVersion}`} {...labProps} />}
             {def.id === 'scm_contract_sla' && <ContractSlaLab key={`sla_${syncVersion}`} {...labProps} />}
             {def.id === 'scm_green_procurement' && <GreenProcurementLab key={`green_${syncVersion}`} {...labProps} />}
+            {def.id === 'scm_boardroom_turnaround' && <BoardroomTurnaroundLab key={`boardroom_${syncVersion}`} {...labProps} />}
+            {def.id === 'scm_network_designer' && <NetworkDesignerLab key={`network_${syncVersion}`} {...labProps} />}
             {def.id === 'neg_zopa_batna' && <DistributiveZopaLab key={`zopa_${syncVersion}`} {...labProps} />}
             {def.id === 'neg_integrative_pareto' && <IntegrativeParetoLab key={`pareto_${syncVersion}`} {...labProps} />}
             {def.id === 'neg_should_cost' && <ShouldCostLab key={`should_${syncVersion}`} {...labProps} />}
