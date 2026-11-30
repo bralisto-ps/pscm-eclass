@@ -3,8 +3,9 @@ import { useMemo } from 'react';
 const label = (v) => v || 'Not set';
 
 export function groupOptions(rows) {
-  const programmes = [...new Set(rows.map((r) => r.programme || ''))].sort();
-  const streams = [...new Set(rows.map((r) => r.stream || ''))].sort();
+  const list = Array.isArray(rows) ? rows : [];
+  const programmes = [...new Set(list.map((r) => r.programme || ''))].sort();
+  const streams = [...new Set(list.map((r) => r.stream || ''))].sort();
   return { programmes, streams };
 }
 
@@ -51,7 +52,7 @@ export function GroupFilters({ rows, value, onChange }) {
 // One row per programme × stream: students, submitted, average percent.
 export function groupSummary(rows, isDone, pctOf) {
   const map = new Map();
-  for (const r of rows) {
+  for (const r of (Array.isArray(rows) ? rows : [])) {
     const key = `${r.programme || ''}\u0000${r.stream || ''}`;
     if (!map.has(key)) map.set(key, { programme: r.programme || '', stream: r.stream || '', students: 0, submitted: 0, sum: 0, n: 0 });
     const g = map.get(key);
