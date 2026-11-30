@@ -4,7 +4,7 @@ import { fmtDateTime, fmtFull, relative } from '../../../lib/format.js';
 import { openStoredFile } from '../../../lib/files.js';
 import { downloadWorkbook } from '../../../lib/sheets.js';
 import Icon from '../../../components/Icon.jsx';
-import { Empty, ErrorNote, Field, Loading, Modal, useAction, useLoad, useToast } from '../../../components/ui.jsx';
+import { Confirm, Empty, ErrorNote, Field, Loading, Modal, useAction, useLoad, useToast } from '../../../components/ui.jsx';
 import ExamSeatingModal from '../../../components/ExamSeatingModal.jsx';
 import { ALL_GROUPS, GroupFilters, matchesGroup } from '../../../components/Groups.jsx';
 import { SortSelect, SortTh } from '../../../components/SortBar.jsx';
@@ -48,6 +48,29 @@ export default function AttendanceTab({ course }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('name_asc');
   const [printing, setPrinting] = useState(null); // null | 'register' | 'exam'
+  const [act, busy] = useAction();
+  const [removing, setRemoving] = useState(null);
+
+  async function deleteSession() {
+    if (!removing) return;
+    const target = removing;
+    const ok = await act(async () => {
+      const deleted = await run(
+        supabase.from('attendance_sessions').delete().eq('id', target.id).select('id')
+      );
+      if (!deleted || deleted.length === 0) {
+        throw new Error('Could not delete this roll-call session. Only the course lecturer can delete attendance sessions.');
+      }
+      return true;
+    }, `Deleted "${target.title}".`);
+    if (ok) {
+      setRemoving(null);
+      if (viewing?.id === target.id) setViewing(null);
+      if (checking === target.id) setChecking(null);
+      if (live === target.id) setLive(null);
+      reload();
+    }
+  }
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -144,6 +167,15 @@ export default function AttendanceTab({ course }) {
                           {open && <button type="button" className="btn btn-sm btn-primary" onClick={() => setLive(s.id)}>Show code</button>}
                           <button type="button" className="btn btn-sm" onClick={() => setChecking(s.id)}>Check</button>
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setViewing(s)}>Register</button>
+                          <button
+                            type="button"
+                            className="icon-btn plain"
+                            aria-label={`Delete ${s.title}`}
+                            title="Delete roll-call session"
+                            onClick={() => setRemoving(s)}
+                          >
+                            <Icon name="trash" size={15} />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -243,6 +275,17 @@ export default function AttendanceTab({ course }) {
       {live && <LiveView sessionId={live} course={course} onClose={() => { setLive(null); reload(); }} />}
       {checking && <SessionCheck sessionId={checking} course={course} onClose={() => { setChecking(null); reload(); }} />}
       {viewing && <RegisterModal session={viewing} course={course} students={data.students} onClose={() => setViewing(null)} onChanged={reload} />}
+      {removing && (
+        <Confirm
+          title="Delete this roll-call session?"
+          danger
+          confirmLabel="Delete session"
+          busy={busy}
+          message={`"${removing.title}" (${fmtDateTime(removing.opens_at)}) has ${removing.present || 0} recorded check-in${removing.present === 1 ? '' : 's'}. Deleting it removes all marks for this session and recalculates student attendance percentages.`}
+          onClose={() => setRemoving(null)}
+          onConfirm={deleteSession}
+        />
+      )}
       {printing && (
         <PrintReportModal
           title={printing === 'exam' ? `Exam Eligibility & Hall Sign-In · ${course.code}` : `Attendance Register · ${course.code}`}
@@ -713,7 +756,7 @@ function RegisterModal({ session, course, students, onClose, onChanged }) {
   }
 
   return (
-    <Modal title={`${session.title} · register`} onClose={close} wide>
+    <Modal title={`${session.title} · register`} onClose={close} wide footer={<button type="button" className="btn btn-primary" onClick={close} disabled={bulkBusy}>Done</button>}>
       <div className="between" style={{ flexWrap: 'wrap', gap: 10 }}>
         <span className="small muted">{course.code} · {fmtFull(session.opens_at)} · {present.size} of {applicable.length} present</span>
         <label className="search">
@@ -723,7 +766,7 @@ function RegisterModal({ session, course, students, onClose, onChanged }) {
         </label>
       </div>
       <div className="between" style={{ flexWrap: 'wrap', gap: 10, paddingTop: 4 }}>
-        <GroupFilters students={applicable} value={group} onChange={setGroup} />
+        <GroupFilters rows={applicable} value={group} onChange={setGroup} />
         <div className="row-wrap" style={{ gap: 6 }}>
           <button
             type="button"
@@ -773,29 +816,47 @@ function ManualRollCallModal({ course, streams, classes, onClose, onStarted }) {
   async function create() {
     if (who === 'streams' && !chosen.length) throw new Error('Tick at least one stream, or choose Everyone.');
     if (who === 'classes' && !pickedClasses.length) throw new Error('Tick at least one class, or choose Everyone.');
-    const pStreams = who === 'streams' ? chosen : [];
     const pClasses = who === 'classes' ? pickedClasses : [];
+    const pStreams = pClasses.length ? [] : (who === 'streams' ? chosen : []);
+    const cleanTitle = title.trim() || `Roll-call — ${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+    const nowIso = new Date().toISOString();
     let id;
     try {
       id = await rpc('start_manual_rollcall', {
         p_course: course.id,
-        p_title: title.trim(),
+        p_title: cleanTitle,
         p_streams: pStreams,
         p_classes: pClasses,
       });
     } catch (e) {
-      if (/start_manual_rollcall|does not exist|schema cache/i.test(e.message || '')) {
-        throw new Error('Manual roll-call requires the latest Supabase SQL (Section 17). Please run it in Supabase SQL Editor.');
+      if (/start_manual_rollcall|does not exist|schema cache|42883|PGRST202/i.test(e.message || '')) {
+        const inserted = await run(
+          supabase
+            .from('attendance_sessions')
+            .insert({
+              course_id: course.id,
+              title: cleanTitle,
+              streams: pStreams,
+              classes: pClasses,
+              opens_at: nowIso,
+              closes_at: nowIso,
+              ask_row: false,
+            })
+            .select('id')
+            .single()
+        );
+        id = inserted?.id;
+      } else {
+        throw e;
       }
-      throw e;
     }
     if (id) {
       onStarted({
         id,
-        title: title.trim() || 'Roll-call',
+        title: cleanTitle,
         streams: pStreams,
         classes: pClasses,
-        opens_at: new Date().toISOString(),
+        opens_at: nowIso,
       });
     }
   }
